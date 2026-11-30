@@ -36,6 +36,7 @@ public:
     std::string title() const override;
     std::string help_badge() const override;
     std::vector<view::widgets::HelpRow> help_rows() const override;
+    void on_shown() override;
 
 private:
     enum class Kind { Main, Community, Saved };
@@ -67,6 +68,8 @@ private:
     void hide_selected();
     void toggle_subscription();
     void open_account_menu();
+    void open_account_switcher();
+    std::string current_filter_signature();
     void new_post();
     void pick_feed();
     void pick_sort();
@@ -83,7 +86,8 @@ private:
     bool loading_{false};
     bool end_reached_{false};
     bool subscribing_{false};
-    int skipped_read_{0};              // read posts hidden from the current load
+    int skipped_read_{0};
+    std::string filter_signature_;     // settings the current list was filtered with              // read posts hidden from the current load
     lv_obj_t* loading_item_{nullptr};
     unsigned generation_{0};  // ignores responses from before a reload
 };

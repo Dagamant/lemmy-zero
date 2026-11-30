@@ -49,6 +49,12 @@ std::string friendly_error(const std::string& code) {
     if (code == "invalid_url") return "That link isn't valid";
     if (code == "post_title_too_long") return "The title is too long";
     if (code == "couldnt_find_person") return "User not found";
+    if (code == "cant_block_yourself") return "You can't block yourself";
+    if (code == "cant_block_admin") return "Admins can't be blocked";
+    if (code == "cant_block_local_instance") return "You can't block your own instance";
+    if (code == "person_block_already_exists" || code == "community_block_already_exists" ||
+        code == "instance_block_already_exists")
+        return "Already blocked";
     if (code == "couldnt_create_private_message") return "Couldn't send the message";
     if (code == "couldnt_update_private_message") return "Couldn't update the message";
     if (code == "couldnt_update_comment_reply" || code == "couldnt_update_person_mention") return "Couldn't mark it read";
@@ -106,6 +112,14 @@ std::string normalize_instance_url(const std::string& input) {
         return {};
     }
     return scheme + value;
+}
+
+#ifndef LEMMY_ZERO_VERSION
+#define LEMMY_ZERO_VERSION "dev"
+#endif
+
+const char* app_version() {
+    return LEMMY_ZERO_VERSION;
 }
 
 std::string instance_host(const std::string& url) {
@@ -449,6 +463,45 @@ void Client::mark_all_read(Callback<bool> cb) {
 void Client::send_private_message(int64_t recipient_id, const std::string& content, Callback<InboxItem> cb) {
     impl_->post<InboxItem>("/private_message", {{"recipient_id", recipient_id}, {"content", content}},
                            parse::private_message_response, std::move(cb));
+}
+
+namespace {
+std::string url_encode(const std::string& value) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char c : value) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            out += static_cast<char>(c);
+        } else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    return out;
+}
+} // namespace
+
+void Client::search(const std::string& query, SearchType type, std::optional<int64_t> community_id, int page,
+                    int limit, Callback<SearchResults> cb) {
+    std::string url = impl_->api("/search") + "?q=" + url_encode(query) + "&type_=" + to_string(type) +
+                      "&sort=TopAll&listing_type=All&page=" + std::to_string(page) +
+                      "&limit=" + std::to_string(limit);
+    if (community_id) url += "&community_id=" + std::to_string(*community_id);
+    impl_->get<SearchResults>(std::move(url), parse::search, std::move(cb));
+}
+
+void Client::block_person(int64_t person_id, bool block, Callback<bool> cb) {
+    impl_->post<bool>("/user/block", {{"person_id", person_id}, {"block", block}}, parse_success, std::move(cb));
+}
+
+void Client::block_community(int64_t community_id, bool block, Callback<bool> cb) {
+    impl_->post<bool>("/community/block", {{"community_id", community_id}, {"block", block}}, parse_success,
+                      std::move(cb));
+}
+
+void Client::block_instance(int64_t instance_id, bool block, Callback<bool> cb) {
+    impl_->post<bool>("/site/block", {{"instance_id", instance_id}, {"block", block}}, parse_success, std::move(cb));
 }
 
 void Client::get_person(int64_t person_id, int page, int limit, Callback<PersonDetails> cb) {

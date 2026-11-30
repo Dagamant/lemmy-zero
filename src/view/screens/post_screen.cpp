@@ -152,8 +152,9 @@ void PostScreen::build_header() {
     if (!post_image_urls(post_, kInlineImageRequest).empty()) {
         lv_obj_update_layout(item);
         const int width = lv_obj_get_content_width(item);
-        image_box_ = view::widgets::image_box_create(item, width, post_.nsfw ? 36 : 60);
-        if (post_.nsfw) {
+        const bool hide_image = post_.nsfw && view_model().settings().nsfw != model::NsfwMode::Show;
+        image_box_ = view::widgets::image_box_create(item, width, hide_image ? 36 : 60);
+        if (hide_image) {
             view::widgets::image_box_set_message(image_box_, "NSFW image · Enter to show");
         } else {
             load_inline_image();
@@ -420,9 +421,45 @@ void PostScreen::open_actions_menu() {
     add(own ? "My profile" : "Author's profile", [this, author] { open_profile(author); });
     if (logged_in && !own) add("Message author", [this, author] { message_person(author); });
     add("Community info", [this] { open_community_info(); });
+    if (logged_in && !own) add("Block " + author.name, [this, author] { block(BlockTarget::Person, author.id, author.handle()); });
+    if (logged_in) {
+        add("Block community", [this] {
+            block(BlockTarget::Community, post_.community.id, post_.community.handle());
+        });
+        if (!post_.community.local && post_.community.instance_id != 0) {
+            const auto host_name = lemmy::instance_host(post_.community.actor_id);
+            add("Block instance " + host_name, [this, host_name] {
+                block(BlockTarget::Instance, post_.community.instance_id, host_name);
+            });
+        }
+    }
 
     picker_.open((on_post ? "Post by " : "Comment by ") + author.name, options, 0, [actions](int choice) {
         if (choice >= 0 && choice < static_cast<int>(actions.size())) actions[static_cast<size_t>(choice)]();
+    });
+}
+
+void PostScreen::block(BlockTarget target, int64_t id, const std::string& name) {
+    picker_.open("Block " + name + "?", {"Cancel", "Block"}, 0, [this, target, id, name](int choice) {
+        auto* client = host().client();
+        if (choice != 1 || !client) return;
+        auto done = guarded([this, target, name](lemmy::Result<bool> result) {
+            if (auto* error = std::get_if<lemmy::Error>(&result)) {
+                host().toast("Couldn't block: " + error->message, ToastKind::Error);
+                return;
+            }
+            host().toast("Blocked " + name, ToastKind::Success);
+            // Once the site info has the new block, feeds reload without it.
+            host().refresh_site(guarded([this, target] {
+                // Nothing left to read here once the community is gone.
+                if (target != BlockTarget::Person) host().pop();
+            }));
+        });
+        switch (target) {
+            case BlockTarget::Person: client->block_person(id, true, std::move(done)); break;
+            case BlockTarget::Community: client->block_community(id, true, std::move(done)); break;
+            case BlockTarget::Instance: client->block_instance(id, true, std::move(done)); break;
+        }
     });
 }
 

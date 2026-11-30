@@ -37,13 +37,16 @@ void PickerPopup::open(const std::string& title,
     const int row_height = lv_font_get_line_height(styles.fonts().body) + 3;
     const int heading_height = lv_font_get_line_height(styles.fonts().meta_bold) + 2;
     const int rows = std::min<int>(static_cast<int>(options.size()), 6);
-    lv_obj_set_size(panel, 180, 8 + heading_height + rows * row_height + 2);
+    lv_obj_set_size(panel, 236, 8 + heading_height + rows * row_height + 2);
     lv_obj_center(panel);
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
 
     auto* heading = lv_label_create(panel);
     lv_label_set_text(heading, title.c_str());
+    lv_obj_set_width(heading, LV_PCT(100));
+    lv_label_set_long_mode(heading, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(heading, lv_font_get_line_height(styles.fonts().meta_bold) + 2);
     lv_obj_add_style(heading, styles.accent(), 0);
     lv_obj_set_style_text_font(heading, styles.fonts().meta_bold, 0);
     lv_obj_set_style_pad_left(heading, 4, 0);
@@ -60,8 +63,11 @@ void PickerPopup::open(const std::string& title,
         auto* item = list_->add_item();
         auto* label = lv_label_create(item);
         lv_label_set_text(label, option.c_str());
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
         lv_obj_add_style(label, styles.text(), 0);
         lv_obj_set_style_text_font(label, styles.fonts().body, 0);
+        lv_obj_set_height(label, lv_font_get_line_height(styles.fonts().body));
         lv_obj_set_style_pad_ver(item, 1, 0);
     }
     lv_obj_update_layout(backdrop_);

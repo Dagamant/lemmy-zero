@@ -27,7 +27,7 @@ std::vector<view::widgets::HelpRow> CommunityInfoScreen::help_rows() const {
     return {
         {"f x  Space b", "Move, page down / up"},
         {"Enter / c", "Open the feed, or a moderator's profile"},
-        {"m", "Join / leave"},
+        {"m  s", "Join / leave, favourite"},
         {"g  t", "Refresh / light-dark"},
         {"Esc / z", "Back"},
     };
@@ -35,7 +35,7 @@ std::vector<view::widgets::HelpRow> CommunityInfoScreen::help_rows() const {
 
 void CommunityInfoScreen::build_content(lv_obj_t* content) {
     list_ = std::make_unique<view::widgets::SelectableList>(content);
-    set_footer("f/x move  c open  m join/leave  z back  ? keys");
+    set_footer("f/x move  c open  m join  s favourite  z back  ? keys");
     reload();
 }
 
@@ -83,6 +83,7 @@ void CommunityInfoScreen::show() {
     labels::add(header, community_.title.empty() ? community_.name : community_.title, styles.fonts().title,
                 styles.text());
     std::string handle = community_.handle();
+    if (view_model().settings().is_favourite(community_.actor_id)) handle = "★ " + handle;
     if (community_.nsfw) handle += " · NSFW";
     if (!details_.published.empty()) handle += " · created " + lemmy::text::format_age(details_.published) + " ago";
     labels::add(header, handle, styles.fonts().meta, styles.accent(), false);
@@ -162,6 +163,14 @@ bool CommunityInfoScreen::handle_key(uint32_t key) {
         case 'm':
             toggle_subscription();
             return true;
+        case 's': {
+            if (!loaded_) return true;
+            const bool now = view_model().settings().toggle_favourite(community_.actor_id);
+            host().save_settings();
+            host().toast(now ? "Added to favourites" : "Removed from favourites", ToastKind::Success);
+            show();
+            return true;
+        }
         case 'g':
             reload();
             return true;

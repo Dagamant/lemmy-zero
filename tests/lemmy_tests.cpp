@@ -7,6 +7,7 @@
 
 #include "client.h"
 #include "comment_tree.h"
+#include "content_filter.h"
 #include "parse.h"
 #include "image.h"
 #include "text.h"
@@ -304,6 +305,28 @@ void test_inbox_parsing() {
     CHECK_EQ(community.moderators.size(), size_t{1});
 }
 
+void test_content_filter() {
+    lemmy::ContentFilter filter({"Crypto", "  "}, {"example.com", "https://Spam.net/x"}, false);
+    lemmy::Post post;
+    post.name = "A normal title";
+    CHECK(!filter.hides(post));
+    post.body = "talking about CRYPTO coins";
+    CHECK(filter.hides(post));
+    post.body.clear();
+    post.url = "https://www.example.com/article";
+    CHECK(filter.hides(post));
+    post.url = "https://notexample.com/article";
+    CHECK(!filter.hides(post));
+    post.url = "http://spam.net:8080/";
+    CHECK(filter.hides(post));
+    post.url.clear();
+    post.nsfw = true;
+    CHECK(!filter.hides(post));
+    CHECK(lemmy::ContentFilter({}, {}, true).hides(post));
+    CHECK(lemmy::ContentFilter().empty());
+    CHECK_EQ(lemmy::ContentFilter::host_of("https://user@Lemmy.World:443/c/x"), std::string("lemmy.world"));
+}
+
 void test_upload_parsing() {
     const auto up = lemmy::parse::upload(R"({"msg":"ok","files":[{"file":"abc.jpeg","delete_token":"t1"}]})",
                                          "https://lemmy.example/");
@@ -400,6 +423,7 @@ int main() {
     test_images();
     test_account_parsing();
     test_upload_parsing();
+    test_content_filter();
     test_inbox_parsing();
     test_comment_tree_update();
     std::printf("%d checks, %d failures\n", checks, failures);

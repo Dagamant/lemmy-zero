@@ -35,6 +35,8 @@ std::vector<InboxItem> private_messages(const std::string& body);
 // {private_message_view: ...} from sending a message.
 InboxItem private_message_response(const std::string& body);
 UnreadCounts unread_counts(const std::string& body);
+// GET /search
+SearchResults search(const std::string& body);
 // GET /user
 PersonDetails person_details(const std::string& body);
 // GET /community

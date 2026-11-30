@@ -83,6 +83,8 @@ private:
     void open_profile(const lemmy::Person& person);
     void message_person(const lemmy::Person& person);
     void open_community_info();
+    enum class BlockTarget { Person, Community, Instance };
+    void block(BlockTarget target, int64_t id, const std::string& name);
 
     lemmy::Post post_;
     actions::ApplyPost on_post_changed_;

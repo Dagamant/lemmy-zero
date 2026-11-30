@@ -165,6 +165,20 @@ std::optional<int64_t> Comment::parent_id() const {
     }
 }
 
+const char* to_string(SearchType value) {
+    switch (value) {
+        case SearchType::Posts: return "Posts";
+        case SearchType::Comments: return "Comments";
+        case SearchType::Communities: return "Communities";
+        case SearchType::Users: return "Users";
+    }
+    return "Posts";
+}
+
+const char* label(SearchType value) {
+    return to_string(value);
+}
+
 int64_t Comment::root_id() const {
     // "0.<root>.<...>" -> root
     const auto first = path.find('.');

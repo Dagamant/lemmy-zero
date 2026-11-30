@@ -54,7 +54,7 @@ example, `post/hide` needs 0.19.4+).
 | M4 | `POST /private_message` | Send PM `{recipient_id, content}` |
 | M4 | `GET /user?person_id=&sort=New&page=&limit=` | Profile, posts, comments, moderated communities |
 | M4 | `GET /community?id=` | Community info and moderators |
-| M5 | `GET /search?q=&type_=` | Search |
-| M5 | `POST /user/block`, `POST /community/block`, `POST /site/block` | Blocks |
+| M5 | `GET /search?q=&type_=&sort=TopAll&listing_type=All&page=&limit=&community_id=` | Search, one type at a time (Posts, Comments, Communities, Users) |
+| M5 | `POST /user/block`, `POST /community/block`, `POST /site/block` | `{person_id|community_id|instance_id, block}`. Current blocks come from `my_user` in `GET /site` (`person_blocks`, `community_blocks`, `instance_blocks`) |
 
 All paths are relative to `https://<instance>/api/v3`.
