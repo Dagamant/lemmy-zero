@@ -1,0 +1,14 @@
+{"comments":[
+ {"comment":{"id":201,"creator_id":7,"post_id":101,"content":"Top level","removed":false,"published":"2026-11-30T08:30:00Z","deleted":false,"ap_id":"https://lemmy.example/comment/201","local":true,"path":"0.201","distinguished":false,"language_id":0},
+  "creator":{"id":7,"name":"alice","banned":false,"published":"2023-01-01T00:00:00Z","actor_id":"https://lemmy.example/u/alice","local":true,"deleted":false,"bot_account":false,"instance_id":1},
+  "post":{},"community":{},"counts":{"comment_id":201,"score":5,"upvotes":5,"downvotes":0,"published":"2026-11-30T08:30:00Z","child_count":2},
+  "creator_banned_from_community":false,"banned_from_community":false,"creator_is_moderator":false,"creator_is_admin":false,"subscribed":"NotSubscribed","saved":false,"creator_blocked":false},
+ {"comment":{"id":202,"creator_id":8,"post_id":101,"content":"A reply","removed":false,"published":"2026-11-30T08:40:00Z","deleted":false,"ap_id":"https://lemmy.example/comment/202","local":true,"path":"0.201.202","distinguished":false,"language_id":0},
+  "creator":{"id":8,"name":"bob","banned":false,"published":"2023-01-01T00:00:00Z","actor_id":"https://lemmy.ml/u/bob","local":false,"deleted":false,"bot_account":false,"instance_id":3},
+  "post":{},"community":{},"counts":{"comment_id":202,"score":-1,"upvotes":0,"downvotes":1,"published":"2026-11-30T08:40:00Z","child_count":1},
+  "creator_banned_from_community":false,"banned_from_community":false,"creator_is_moderator":false,"creator_is_admin":false,"subscribed":"NotSubscribed","saved":true,"creator_blocked":false,"my_vote":-1},
+ {"comment":{"id":203,"creator_id":7,"post_id":101,"content":"","removed":false,"published":"2026-11-30T08:50:00Z","deleted":true,"ap_id":"https://lemmy.example/comment/203","local":true,"path":"0.201.202.203","distinguished":false,"language_id":0},
+  "creator":{"id":7,"name":"alice","banned":false,"published":"2023-01-01T00:00:00Z","actor_id":"https://lemmy.example/u/alice","local":true,"deleted":false,"bot_account":false,"instance_id":1},
+  "post":{},"community":{},"counts":{"comment_id":203,"score":1,"upvotes":1,"downvotes":0,"published":"2026-11-30T08:50:00Z","child_count":0},
+  "creator_banned_from_community":false,"banned_from_community":false,"creator_is_moderator":false,"creator_is_admin":false,"subscribed":"NotSubscribed","saved":false,"creator_blocked":false}
+]}

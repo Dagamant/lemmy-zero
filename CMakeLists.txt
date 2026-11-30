@@ -396,6 +396,72 @@ endif()
 
 
 # ====================================================
+# Lemmy API client (libcurl + nlohmann/json)
+# ====================================================
+FetchContent_Declare(
+    nlohmann_json
+    URL      https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+)
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+set(JSON_Install OFF CACHE INTERNAL "")
+FetchContent_MakeAvailable(nlohmann_json)
+
+find_package(Threads REQUIRED)
+
+if(USE_DESKTOP)
+    find_package(CURL REQUIRED)
+    set(LEMMY_CURL_TARGET CURL::libcurl)
+else()
+    cm0_find_header(CURL_INCLUDE_DIR curl/curl.h
+        "${CM0_SYSROOT}/usr/include/${CM0_MULTIARCH}"
+        "${CM0_SYSROOT}/usr/include"
+    )
+    cm0_find_library(CURL_LIBRARY curl libcurl.so.4)
+    if(NOT CURL_INCLUDE_DIR OR NOT CURL_LIBRARY)
+        message(FATAL_ERROR "Missing libcurl header/library in BSP sysroot: ${CM0_SYSROOT}")
+    endif()
+    cm0_add_imported_library(CM0::CURL "${CURL_LIBRARY}" "${CURL_INCLUDE_DIR}")
+    set(LEMMY_CURL_TARGET CM0::CURL)
+endif()
+
+file(GLOB_RECURSE LEMMY_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/lemmy/*.cpp"
+)
+
+add_library(${PROJECT_NAME}_lemmy STATIC
+    ${LEMMY_SOURCES}
+)
+
+target_include_directories(${PROJECT_NAME}_lemmy
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/lemmy"
+)
+
+target_compile_definitions(${PROJECT_NAME}_lemmy
+    PRIVATE
+        LEMMY_ZERO_VERSION="${PROJECT_VERSION}"
+)
+
+target_link_libraries(${PROJECT_NAME}_lemmy
+    PUBLIC
+        ${LEMMY_CURL_TARGET}
+        Threads::Threads
+    PRIVATE
+        nlohmann_json::nlohmann_json
+)
+
+option(LEMMY_ZERO_BUILD_TESTS "Build host unit tests for the Lemmy client" ${USE_DESKTOP})
+if(LEMMY_ZERO_BUILD_TESTS)
+    add_executable(lemmy_tests tests/lemmy_tests.cpp)
+    target_link_libraries(lemmy_tests PRIVATE ${PROJECT_NAME}_lemmy)
+    target_compile_definitions(lemmy_tests PRIVATE
+        LEMMY_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    enable_testing()
+    add_test(NAME lemmy_tests COMMAND lemmy_tests)
+endif()
+
+# ====================================================
 # Platform sources
 # ====================================================
 # Create application platform sources and static library
@@ -444,6 +510,11 @@ add_library(${PROJECT_NAME}_model
 target_include_directories(${PROJECT_NAME}_model
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src/model"
+)
+
+target_link_libraries(${PROJECT_NAME}_model
+    PUBLIC
+        ${PROJECT_NAME}_lemmy
 )
 
 # ====================================================
@@ -497,6 +568,8 @@ target_include_directories(${PROJECT_NAME}_view
 target_link_libraries(${PROJECT_NAME}_view
     PUBLIC
         lvgl
+        ${PROJECT_NAME}_lemmy
+        ${PROJECT_NAME}_model
         ${PROJECT_NAME}_reactive
         ${PROJECT_NAME}_platform
 )
@@ -524,6 +597,7 @@ target_include_directories(${PROJECT_NAME}_viewmodel
 target_link_libraries(${PROJECT_NAME}_viewmodel
     PUBLIC
         lvgl
+        ${PROJECT_NAME}_lemmy
         ${PROJECT_NAME}_reactive
         ${PROJECT_NAME}_model
         ${PROJECT_NAME}_platform
@@ -595,6 +669,7 @@ target_link_libraries(${PROJECT_NAME}_core
     PUBLIC
         lvgl
         logger
+        ${PROJECT_NAME}_lemmy
         ${PROJECT_NAME}_view
         ${PROJECT_NAME}_viewmodel
         ${PROJECT_NAME}_platform

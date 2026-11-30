@@ -17,16 +17,15 @@ example, `post/hide` needs 0.19.4+).
 
 ## Transport and auth
 
-- HTTPS via libcurl, JSON via nlohmann/json (header-only). Both are available
-  for the CM0 sysroot (`libcurl4`, `libssl3`); they will be added to
-  `CMakeLists.txt`, `vcpkg.json` and the Debian `Depends` list in M1.
+- HTTPS via libcurl (system library; `libcurl4` in the Debian `Depends`), JSON
+  via nlohmann/json (fetched by CMake, header-only).
 - Since 0.19, auth is a JWT sent as `Authorization: Bearer <jwt>`. Do not use
   the old `auth` body/query field.
 - Set a descriptive `User-Agent` (e.g. `LemmyZero/0.1`), no personal data.
 - Lemmy rate-limits per IP. Back off on HTTP 429 and never retry writes
   automatically.
-- Every request runs on a worker thread; results are posted back to the LVGL
-  thread with `lv_async_call`.
+- Every request runs on a worker thread; results are queued and run on the
+  LVGL thread by `app::UiDispatcher` (LVGL itself is not thread-safe).
 
 ## Endpoints by milestone (v3)
 

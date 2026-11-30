@@ -1,0 +1,399 @@
+/*
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "post_screen.h"
+
+#include "styles.h"
+#include "text.h"
+
+#include <algorithm>
+
+namespace screen {
+namespace {
+
+constexpr int kMaxDepth = 6;
+constexpr int kCommentPageSize = 50;
+constexpr int kIndentPx = 7;
+constexpr int kMaxIndentLevels = 6;
+constexpr size_t kRenderBatch = 25;
+constexpr int kRenderAhead = 6;
+
+// Thread guide colors, cycling by depth.
+constexpr uint32_t kDepthColors[] = {0x5e81ac, 0xa3be8c, 0xd08770, 0xb48ead, 0xebcb8b, 0x88c0d0};
+
+lv_obj_t* add_label(lv_obj_t* parent, const std::string& text, const lv_font_t* font,
+                    lv_style_t* style, bool wrap = true) {
+    auto* label = lv_label_create(parent);
+    lv_label_set_text(label, text.c_str());
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_add_style(label, style, 0);
+    if (!wrap) lv_obj_set_height(label, lv_font_get_line_height(font));
+    return label;
+}
+
+std::string comment_header(const lemmy::Comment& comment, const lemmy::CommentRow& row,
+                           const lemmy::Post& post) {
+    std::string header = comment.creator.handle();
+    if (comment.creator.id == post.creator.id) header += " (OP)";
+    if (comment.creator.bot) header += " [bot]";
+    header += " · ▲" + lemmy::text::compact_number(comment.score);
+    header += " · " + lemmy::text::format_age(comment.published);
+    if (row.collapsed) {
+        header += row.hidden_replies > 0
+                      ? " · [+" + std::to_string(row.hidden_replies) + "]"
+                      : " · [+]";
+    }
+    return header;
+}
+
+std::string comment_body(const lemmy::Comment& comment) {
+    if (comment.removed) return "[removed by moderator]";
+    if (comment.deleted) return "[deleted by author]";
+    return lemmy::text::markdown_to_plain(comment.content);
+}
+
+} // namespace
+
+PostScreen::PostScreen(Host& host,
+                       viewmodel::BaseViewModel& view_model,
+                       app::AssetManager& assets,
+                       lemmy::Post post)
+    : BaseScreen(host, view_model, assets),
+      post_(std::move(post)),
+      sort_(view_model.settings().comment_sort) {
+    init();
+}
+
+std::string PostScreen::title() const {
+    return post_.community.handle() + " · " + lemmy::text::compact_number(post_.comments) +
+           " comments";
+}
+
+std::vector<view::widgets::HelpRow> PostScreen::help_rows() const {
+    return {
+        {"j k / Up Down", "Move / scroll long text"},
+        {"Space  b", "Page down / up"},
+        {"Enter", "Collapse, or load replies"},
+        {"c", "Collapse / expand thread"},
+        {"o", "Sort comments"},
+        {"g", "Top + refresh comments"},
+        {"t", "Light / dark"},
+        {"Esc / Left", "Back"},
+    };
+}
+
+void PostScreen::build_content(lv_obj_t* content) {
+    list_ = std::make_unique<view::widgets::SelectableList>(content);
+    list_->set_on_selection_changed([this](int index) {
+        if (rendered_ < all_rows_.size() &&
+            index + kRenderAhead >= static_cast<int>(list_->count())) {
+            render_more(kRenderBatch);
+        }
+        // Reaching the "load more" row fetches it without an extra key press.
+        if (index <= 0 || index - 1 >= static_cast<int>(rows_.size())) return;
+        if (rows_[static_cast<size_t>(index - 1)].kind == Row::Kind::LoadMore) load_comment_page();
+    });
+    set_footer("j/k move  Space page  c collapse  o sort  Esc back  ? keys");
+    build_header();
+    list_->select(0);
+    reload_comments();
+}
+
+void PostScreen::build_header() {
+    auto& styles = view::Styles::get();
+    auto* item = list_->add_item();
+    lv_obj_set_style_pad_row(item, 2, 0);
+
+    std::string flags;
+    if (post_.featured) flags += "Pinned ";
+    if (post_.nsfw) flags += "NSFW ";
+    if (post_.locked) flags += "Locked ";
+    if (!flags.empty()) add_label(item, flags, styles.fonts().meta_bold, styles.warning());
+
+    add_label(item, lemmy::text::single_line(lemmy::text::markdown_to_plain(post_.name)),
+              styles.fonts().title, styles.text());
+
+    std::string meta = post_.creator.handle() + " in " + post_.community.handle() + " · " +
+                       lemmy::text::format_age(post_.published);
+    add_label(item, meta, styles.fonts().meta, styles.muted());
+
+    std::string stats = "▲" + lemmy::text::compact_number(post_.score) + " (" +
+                        lemmy::text::compact_number(post_.upvotes) + " up, " +
+                        lemmy::text::compact_number(post_.downvotes) + " down) · " +
+                        lemmy::text::compact_number(post_.comments) + " comments";
+    add_label(item, stats, styles.fonts().meta, styles.muted());
+
+    if (!post_.url.empty()) {
+        add_label(item, post_.url, styles.fonts().meta, styles.accent());
+    }
+    if (!post_.body.empty()) {
+        auto* body = add_label(item, lemmy::text::markdown_to_plain(post_.body),
+                               styles.fonts().body, styles.text());
+        lv_obj_set_style_pad_top(body, 3, 0);
+    }
+}
+
+void PostScreen::reload_comments() {
+    ++generation_;
+    tree_.clear();
+    next_page_ = 1;
+    has_more_pages_ = false;
+    loading_ = false;
+    refresh_title();
+    message_ = "Loading comments...";
+    rebuild_rows(std::nullopt);
+    load_comment_page();
+}
+
+void PostScreen::load_comment_page() {
+    auto* client = host().client();
+    if (!client || loading_) return;
+    loading_ = true;
+    if (next_page_ > 1) {
+        // Swap the "load more" row for a loading message.
+        has_more_pages_ = false;
+        message_ = "Loading more comments...";
+        rebuild_rows(list_->selected() > 0 && list_->selected() - 1 < static_cast<int>(rows_.size())
+                         ? std::optional<int64_t>(rows_[list_->selected() - 1].comment_id)
+                         : std::nullopt);
+    }
+
+    const auto generation = generation_;
+    const int page = next_page_;
+    client->list_comments(
+        post_.id, sort_, std::nullopt, kMaxDepth, page, kCommentPageSize,
+        guarded([this, generation, page](lemmy::Result<std::vector<lemmy::Comment>> result) {
+            if (generation != generation_) return;
+            loading_ = false;
+            if (auto* error = std::get_if<lemmy::Error>(&result)) {
+                message_ = "Couldn't load comments: " + error->message + ". Press g to retry.";
+                has_more_pages_ = false;
+                rebuild_rows(std::nullopt);
+                return;
+            }
+            auto& comments = std::get<std::vector<lemmy::Comment>>(result);
+            const size_t received = comments.size();
+            const size_t before = tree_.size();
+            tree_.add(std::move(comments));
+            // A full page that added something new means there may be more.
+            has_more_pages_ = received >= static_cast<size_t>(kCommentPageSize) &&
+                              tree_.size() > before;
+            next_page_ = page + 1;
+            message_ = tree_.empty() ? "No comments yet." : "";
+            std::optional<int64_t> keep;
+            const int selected = list_->selected();
+            if (selected > 0 && selected - 1 < static_cast<int>(rows_.size())) {
+                keep = rows_[static_cast<size_t>(selected - 1)].comment_id;
+            }
+            rebuild_rows(keep);
+        }));
+}
+
+void PostScreen::load_replies(int64_t parent_id) {
+    auto* client = host().client();
+    if (!client) return;
+    const auto generation = generation_;
+    host().toast("Loading replies...", ToastKind::Info);
+    client->list_comments(
+        post_.id, sort_, parent_id, kMaxDepth, 1, kCommentPageSize,
+        guarded([this, generation, parent_id](lemmy::Result<std::vector<lemmy::Comment>> result) {
+            if (generation != generation_) return;
+            if (auto* error = std::get_if<lemmy::Error>(&result)) {
+                host().toast("Couldn't load replies: " + error->message, ToastKind::Error);
+                return;
+            }
+            tree_.add(std::move(std::get<std::vector<lemmy::Comment>>(result)));
+            rebuild_rows(parent_id);
+            // Step onto the first newly shown reply.
+            list_->move(1);
+        }));
+}
+
+void PostScreen::add_message_row(const std::string& message) {
+    auto& styles = view::Styles::get();
+    auto* item = list_->add_item();
+    add_label(item, message, styles.fonts().meta, styles.muted());
+    rows_.push_back({Row::Kind::Message, 0});
+}
+
+void PostScreen::rebuild_rows(std::optional<int64_t> keep_selected) {
+    const int previous_selection = list_->selected();
+    list_->truncate(1);  // keep the post header
+    rows_.clear();
+    all_rows_ = tree_.rows();
+    rendered_ = 0;
+
+    // Render enough to include the comment that should stay selected.
+    size_t needed = kRenderBatch;
+    if (previous_selection > 0) needed = std::max(needed, static_cast<size_t>(previous_selection) + kRenderAhead);
+    if (keep_selected) {
+        for (size_t i = 0; i < all_rows_.size(); ++i) {
+            if (all_rows_[i].kind == lemmy::CommentRow::Kind::Comment &&
+                all_rows_[i].comment->id == *keep_selected) {
+                needed = std::max(needed, i + 1 + kRenderAhead);
+                break;
+            }
+        }
+    }
+    render_more(needed);
+
+    // Restore the selection on the same comment where possible.
+    int target = previous_selection < 0 ? 0 : std::min(previous_selection, static_cast<int>(list_->count()) - 1);
+    if (keep_selected) {
+        for (size_t i = 0; i < rows_.size(); ++i) {
+            if (rows_[i].kind == Row::Kind::Comment && rows_[i].comment_id == *keep_selected) {
+                target = static_cast<int>(i) + 1;
+                break;
+            }
+        }
+    }
+    list_->select(target);
+}
+
+void PostScreen::render_more(size_t count) {
+    auto& styles = view::Styles::get();
+    lv_obj_update_layout(list_->container());
+    const int list_width = lv_obj_get_content_width(list_->container());
+
+    const size_t end = std::min(all_rows_.size(), rendered_ + count);
+    for (; rendered_ < end; ++rendered_) {
+        const auto& row = all_rows_[rendered_];
+        const auto& comment = *row.comment;
+        auto* item = list_->add_item();
+        const int indent = std::min(row.depth, kMaxIndentLevels) * kIndentPx;
+        lv_obj_set_style_margin_left(item, indent, 0);
+        lv_obj_set_width(item, list_width - indent);
+        if (row.depth > 0) {
+            const auto color = kDepthColors[(row.depth - 1) % std::size(kDepthColors)];
+            lv_obj_set_style_border_color(item, lv_color_hex(color), LV_STATE_DEFAULT);
+        }
+
+        if (row.kind == lemmy::CommentRow::Kind::MoreReplies) {
+            add_label(item,
+                      "+ " + std::to_string(row.hidden_replies) +
+                          (row.hidden_replies == 1 ? " more reply" : " more replies") +
+                          " (Enter)",
+                      styles.fonts().meta_bold, styles.accent());
+            rows_.push_back({Row::Kind::MoreReplies, comment.id});
+            continue;
+        }
+
+        add_label(item, comment_header(comment, row, post_), styles.fonts().meta_bold,
+                  comment.creator.id == post_.creator.id ? styles.accent() : styles.muted(),
+                  false);
+        if (!row.collapsed) {
+            add_label(item, comment_body(comment), styles.fonts().body,
+                      comment.deleted || comment.removed ? styles.muted() : styles.text());
+        }
+        rows_.push_back({Row::Kind::Comment, comment.id});
+    }
+
+    if (rendered_ == all_rows_.size()) render_trailing_rows();
+}
+
+void PostScreen::render_trailing_rows() {
+    auto& styles = view::Styles::get();
+    if (!message_.empty()) add_message_row(message_);
+    if (has_more_pages_ && !loading_) {
+        auto* item = list_->add_item();
+        add_label(item, "Load more comments", styles.fonts().meta_bold, styles.accent());
+        rows_.push_back({Row::Kind::LoadMore, 0});
+    }
+}
+
+void PostScreen::toggle_selected() {
+    const int index = list_->selected() - 1;
+    if (index < 0 || index >= static_cast<int>(rows_.size())) return;
+    const auto& row = rows_[static_cast<size_t>(index)];
+    if (row.kind != Row::Kind::Comment) return;
+    tree_.toggle_collapsed(row.comment_id);
+    rebuild_rows(row.comment_id);
+}
+
+void PostScreen::activate_selected() {
+    const int index = list_->selected() - 1;
+    if (index < 0 || index >= static_cast<int>(rows_.size())) return;
+    const auto row = rows_[static_cast<size_t>(index)];
+    switch (row.kind) {
+        case Row::Kind::Comment:
+            toggle_selected();
+            break;
+        case Row::Kind::MoreReplies:
+            load_replies(row.comment_id);
+            break;
+        case Row::Kind::LoadMore:
+            load_comment_page();
+            break;
+        case Row::Kind::Message:
+            break;
+    }
+}
+
+void PostScreen::pick_sort() {
+    std::vector<std::string> options;
+    int current = 0;
+    const auto& sorts = lemmy::comment_sorts();
+    for (size_t i = 0; i < sorts.size(); ++i) {
+        options.emplace_back(lemmy::label(sorts[i]));
+        if (sorts[i] == sort_) current = static_cast<int>(i);
+    }
+    picker_.open("Sort comments", options, current, [this](int choice) {
+        sort_ = lemmy::comment_sorts()[static_cast<size_t>(choice)];
+        view_model().settings().comment_sort = sort_;
+        host().save_settings();
+        reload_comments();
+    });
+}
+
+bool PostScreen::handle_key(uint32_t key) {
+    if (picker_.is_open()) return picker_.handle_key(key);
+
+    switch (key) {
+        case 'j':
+        case LV_KEY_DOWN:
+            list_->move(1);
+            return true;
+        case 'k':
+        case LV_KEY_UP:
+            list_->move(-1);
+            return true;
+        case ' ':
+        case LV_KEY_NEXT:
+            list_->page(1);
+            return true;
+        case 'b':
+        case LV_KEY_PREV:
+            list_->page(-1);
+            return true;
+        case LV_KEY_ENTER:
+        case LV_KEY_RIGHT:
+            activate_selected();
+            return true;
+        case 'c':
+            toggle_selected();
+            return true;
+        case 'o':
+            pick_sort();
+            return true;
+        case 'g':
+            list_->select(0);
+            reload_comments();
+            return true;
+        case LV_KEY_HOME:
+            list_->select(0);
+            return true;
+        case LV_KEY_END:
+            list_->select(static_cast<int>(list_->count()) - 1);
+            return true;
+        case 't':
+            view_model().toggle_dark_mode();
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace screen

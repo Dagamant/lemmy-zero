@@ -13,7 +13,9 @@
 #endif
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
+#include <vector>
 
 #ifndef APP_NAME
 #define APP_NAME "lemmy-zero"
@@ -30,12 +32,15 @@
 namespace app {
 namespace {
 
-#if !USE_DESKTOP
+// System Noto Sans CJK covers Latin, symbols and CJK text found in posts.
+// Desktop builds use it too when installed (fonts-noto-cjk), so the simulator
+// matches the device; otherwise they fall back to LVGL's Montserrat.
 constexpr const char* kNotoSansCjkRegular =
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
-constexpr const char* kNotoSansCjkBold =
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc";
-#endif
+constexpr const char* kNotoSansCjkBold[] = {
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+};
 
 bool path_exists(const std::filesystem::path& path) {
     std::error_code ec;
@@ -48,7 +53,6 @@ std::filesystem::path weakly_canonical_path(const std::filesystem::path& path) {
     return ec ? path.lexically_normal() : canonical;
 }
 
-#if !USE_DESKTOP
 const lv_font_t* fallback_font(uint32_t size) {
     if (size <= 10) {
         return &lv_font_montserrat_10;
@@ -73,7 +77,6 @@ const lv_font_t* fallback_font(uint32_t size) {
     }
     return &lv_font_montserrat_28;
 }
-#endif
 
 } // namespace
 
@@ -168,20 +171,23 @@ lv_font_t* AssetManager::load_font(const std::filesystem::path& file_name, uint3
 }
 
 lv_font_t* AssetManager::load_standard_font(uint32_t size, StandardFontWeight weight) {
-#if USE_DESKTOP
-    LV_UNUSED(size);
-    LV_UNUSED(weight);
-    return nullptr;
-#else
-    const char* path = weight == StandardFontWeight::Regular
-                           ? kNotoSansCjkRegular
-                           : kNotoSansCjkBold;
-    auto* font = load_font(path, size);
-    if (font) {
-        font->fallback = fallback_font(size);
+    std::vector<const char*> candidates;
+    if (weight == StandardFontWeight::Regular) {
+        candidates.push_back(kNotoSansCjkRegular);
+    } else {
+        candidates.assign(std::begin(kNotoSansCjkBold), std::end(kNotoSansCjkBold));
     }
-    return font;
-#endif
+    for (const char* path : candidates) {
+        if (!path_exists(path)) {
+            continue;
+        }
+        auto* font = load_font(path, size);
+        if (font) {
+            font->fallback = fallback_font(size);
+            return font;
+        }
+    }
+    return nullptr;
 }
 
 void AssetManager::add_root_if_valid(std::filesystem::path path) {

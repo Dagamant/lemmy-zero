@@ -6,29 +6,34 @@
 
 #pragma once
 
+#include "types.h"
+
+#include <string>
+
 namespace model {
 
-enum class AppPage {
-    Apple  = 0,
-    Butter = 1,
+// User preferences persisted in the config file.
+struct Settings {
+    bool dark_mode = false;
+    std::string instance_url;  // empty until the user picks an instance
+    lemmy::ListingType listing = lemmy::ListingType::All;
+    lemmy::PostSort post_sort = lemmy::PostSort::Hot;
+    lemmy::CommentSort comment_sort = lemmy::CommentSort::Hot;
 };
 
 class BaseModel {
 public:
     const char* app_title() const;
-    const char* greeting() const;
+
+    Settings& settings() { return settings_; }
+    const Settings& settings() const { return settings_; }
 
     bool dark_mode() const;
     void set_dark_mode(bool enabled);
     void toggle_dark_mode();
 
-    AppPage current_page() const;
-    void set_current_page(AppPage page);
-    void toggle_page();
-
 private:
-    bool dark_mode_ = false;
-    AppPage current_page_ = AppPage::Apple;
+    Settings settings_;
 };
 
 } // namespace model

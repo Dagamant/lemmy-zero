@@ -6,13 +6,15 @@
 
   "store": {
     "summary": "Browse, vote and comment on Lemmy from your CardputerZero",
-    "description": "Lemmy Zero is a keyboard-first client for Lemmy, the federated link aggregator. Browse your subscribed, local and all feeds, read posts and threaded comments, vote, save, reply, check your inbox and switch between accounts on the CardputerZero's 320x170 screen.",
+    "description": "Lemmy Zero is a keyboard-first client for Lemmy, the federated link aggregator. Pick an instance, browse its Local and All feeds or a single community, change sorting, and read posts with threaded, collapsible comments on the CardputerZero's 320x170 screen. Logging in, voting and replying are coming next.",
     "categories": ["Lifestyle"],
     "screenshots": [
-      "screenshot/app-simulator-dark-darwin.png",
-      "screenshot/app-simulator-light-darwin.png"
+      "screenshot/lemmy-zero-feed.png",
+      "screenshot/lemmy-zero-post.png",
+      "screenshot/lemmy-zero-comments.png",
+      "screenshot/lemmy-zero-instance.png"
     ],
-    "icon": "assets/images/lemmy-zero.png",
+    "icon": "store/icon.png",
     "license": "MIT",
     "source_repo": "https://github.com/Dagamant/lemmy-zero",
     "author": { "github": "Dagamant", "display_name": "Dagamant" },
