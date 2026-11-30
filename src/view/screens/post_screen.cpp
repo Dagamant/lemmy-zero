@@ -5,6 +5,9 @@
 #include "post_screen.h"
 
 #include "styles.h"
+#include "image.h"
+#include "image_box.h"
+#include "image_screen.h"
 #include "text.h"
 
 #include <algorithm>
@@ -32,6 +35,19 @@ lv_obj_t* add_label(lv_obj_t* parent, const std::string& text, const lv_font_t* 
     lv_obj_add_style(label, style, 0);
     if (!wrap) lv_obj_set_height(label, lv_font_get_line_height(font));
     return label;
+}
+
+constexpr int kInlineImageHeight = 110;
+constexpr int kInlineImageRequest = 640;
+constexpr int kFullImageRequest = 1600;
+
+// Image candidates for a post, best first. Link posts without a direct image
+// still have Lemmy's preview thumbnail.
+std::vector<std::string> post_image_urls(const lemmy::Post& post, int size) {
+    std::vector<std::string> urls;
+    if (lemmy::image::looks_like_image_url(post.url)) urls.push_back(lemmy::image::sized_url(post.url, size));
+    if (!post.thumbnail_url.empty()) urls.push_back(lemmy::image::sized_url(post.thumbnail_url, size));
+    return urls;
 }
 
 std::string comment_header(const lemmy::Comment& comment, const lemmy::CommentRow& row,
@@ -74,14 +90,14 @@ std::string PostScreen::title() const {
 
 std::vector<view::widgets::HelpRow> PostScreen::help_rows() const {
     return {
-        {"j k / Up Down", "Move / scroll long text"},
+        {"f x / j k", "Up / down, scrolls long text"},
         {"Space  b", "Page down / up"},
-        {"Enter", "Collapse, or load replies"},
-        {"c", "Collapse / expand thread"},
+        {"Enter / c", "Open image, collapse, more replies"},
+        {"e", "Collapse / expand thread"},
         {"o", "Sort comments"},
         {"g", "Top + refresh comments"},
         {"t", "Light / dark"},
-        {"Esc / Left", "Back"},
+        {"Esc / z", "Back"},
     };
 }
 
@@ -96,7 +112,7 @@ void PostScreen::build_content(lv_obj_t* content) {
         if (index <= 0 || index - 1 >= static_cast<int>(rows_.size())) return;
         if (rows_[static_cast<size_t>(index - 1)].kind == Row::Kind::LoadMore) load_comment_page();
     });
-    set_footer("j/k move  Space page  c collapse  o sort  Esc back  ? keys");
+    set_footer("f/x move  Space page  e collapse  o sort  z back  ? keys");
     build_header();
     list_->select(0);
     reload_comments();
@@ -116,6 +132,17 @@ void PostScreen::build_header() {
     add_label(item, lemmy::text::single_line(lemmy::text::markdown_to_plain(post_.name)),
               styles.fonts().title, styles.text());
 
+    if (!post_image_urls(post_, kInlineImageRequest).empty()) {
+        lv_obj_update_layout(item);
+        const int width = lv_obj_get_content_width(item);
+        image_box_ = view::widgets::image_box_create(item, width, post_.nsfw ? 36 : 60);
+        if (post_.nsfw) {
+            view::widgets::image_box_set_message(image_box_, "NSFW image · Enter to show");
+        } else {
+            load_inline_image();
+        }
+    }
+
     std::string meta = post_.creator.handle() + " in " + post_.community.handle() + " · " +
                        lemmy::text::format_age(post_.published);
     add_label(item, meta, styles.fonts().meta, styles.muted());
@@ -134,6 +161,31 @@ void PostScreen::build_header() {
                                styles.fonts().body, styles.text());
         lv_obj_set_style_pad_top(body, 3, 0);
     }
+}
+
+void PostScreen::load_inline_image() {
+    if (!image_box_) return;
+    image_requested_ = true;
+    lv_obj_update_layout(image_box_);
+    view::widgets::ImageBoxOptions options;
+    options.fit = lemmy::image::Fit::Contain;
+    options.shrink_to_image = true;
+    options.decode_width = lv_obj_get_width(image_box_) - 2;
+    options.decode_height = kInlineImageHeight;
+    view::widgets::image_box_set_message(image_box_, "Loading image…");
+    view::widgets::image_box_load(image_box_, host().images(), post_image_urls(post_, kInlineImageRequest),
+                                  options);
+}
+
+void PostScreen::open_image() {
+    if (!image_box_) return;
+    if (!image_requested_) {
+        load_inline_image();
+        return;
+    }
+    host().push(std::make_unique<ImageScreen>(
+        host(), view_model(), assets(), lemmy::text::single_line(lemmy::text::markdown_to_plain(post_.name)),
+        post_image_urls(post_, kFullImageRequest)));
 }
 
 void PostScreen::reload_comments() {
@@ -305,6 +357,10 @@ void PostScreen::render_trailing_rows() {
 }
 
 void PostScreen::toggle_selected() {
+    if (list_->selected() == 0) {
+        open_image();
+        return;
+    }
     const int index = list_->selected() - 1;
     if (index < 0 || index >= static_cast<int>(rows_.size())) return;
     const auto& row = rows_[static_cast<size_t>(index)];
@@ -314,6 +370,10 @@ void PostScreen::toggle_selected() {
 }
 
 void PostScreen::activate_selected() {
+    if (list_->selected() == 0) {
+        open_image();
+        return;
+    }
     const int index = list_->selected() - 1;
     if (index < 0 || index >= static_cast<int>(rows_.size())) return;
     const auto row = rows_[static_cast<size_t>(index)];
@@ -372,7 +432,7 @@ bool PostScreen::handle_key(uint32_t key) {
         case LV_KEY_RIGHT:
             activate_selected();
             return true;
-        case 'c':
+        case 'e':
             toggle_selected();
             return true;
         case 'o':

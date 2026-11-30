@@ -4,9 +4,8 @@
 
 #include "client.h"
 
+#include "http.h"
 #include "parse.h"
-
-#include <curl/curl.h>
 
 #include <algorithm>
 #include <atomic>
@@ -16,96 +15,8 @@
 #include <mutex>
 #include <thread>
 
-#ifndef LEMMY_ZERO_VERSION
-#define LEMMY_ZERO_VERSION "dev"
-#endif
-
 namespace lemmy {
 namespace {
-
-constexpr long kConnectTimeoutSeconds = 10;
-constexpr long kTimeoutSeconds = 20;
-constexpr size_t kMaxResponseBytes = 8 * 1024 * 1024;
-
-struct HttpResponse {
-    long status{};
-    std::string body;
-    std::string transport_error;   // short, for the UI
-    std::string transport_detail;  // curl's message, for logs
-};
-
-std::string friendly_transport_error(CURLcode code) {
-    switch (code) {
-        case CURLE_COULDNT_RESOLVE_HOST:
-            return "Can't find that server";
-        case CURLE_COULDNT_CONNECT:
-            return "Couldn't connect to the server";
-        case CURLE_OPERATION_TIMEDOUT:
-            return "The server took too long to answer";
-        case CURLE_SSL_CONNECT_ERROR:
-        case CURLE_PEER_FAILED_VERIFICATION:
-        case CURLE_SSL_CACERT_BADFILE:
-            return "Secure connection failed";
-        case CURLE_WRITE_ERROR:
-            return "Response too large";
-        case CURLE_GOT_NOTHING:
-        case CURLE_RECV_ERROR:
-        case CURLE_SEND_ERROR:
-            return "Connection dropped";
-        default:
-            return "Network error";
-    }
-}
-
-size_t write_cb(char* data, size_t size, size_t count, void* user) {
-    auto* body = static_cast<std::string*>(user);
-    const auto bytes = size * count;
-    if (body->size() + bytes > kMaxResponseBytes) return 0;  // aborts the transfer
-    body->append(data, bytes);
-    return bytes;
-}
-
-std::string url_encode(CURL* curl, const std::string& value) {
-    char* escaped = curl_easy_escape(curl, value.c_str(), static_cast<int>(value.size()));
-    std::string out = escaped ? escaped : "";
-    curl_free(escaped);
-    return out;
-}
-
-HttpResponse http_get(const std::string& url) {
-    HttpResponse response;
-    CURL* curl = curl_easy_init();
-    if (!curl) {
-        response.transport_error = "could not start a request";
-        return response;
-    }
-    char error_buffer[CURL_ERROR_SIZE] = {};
-    curl_slist* headers = curl_slist_append(nullptr, "Accept: application/json");
-
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "LemmyZero/" LEMMY_ZERO_VERSION);
-    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSeconds);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, kTimeoutSeconds);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error_buffer);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response.body);
-
-    const CURLcode code = curl_easy_perform(curl);
-    if (code != CURLE_OK) {
-        response.transport_error = friendly_transport_error(code);
-        response.transport_detail = error_buffer[0] ? error_buffer : curl_easy_strerror(code);
-    }
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response.status);
-
-    curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
-    return response;
-}
 
 std::string friendly_error(const std::string& code) {
     if (code == "couldnt_find_post") return "Post not found";
@@ -118,7 +29,7 @@ std::string friendly_error(const std::string& code) {
 
 // Runs `parse_fn` on a successful body; turns any failure into an Error.
 template <typename T, typename ParseFn>
-Result<T> interpret(const HttpResponse& response, ParseFn parse_fn) {
+Result<T> interpret(const http::Response& response, ParseFn parse_fn) {
     if (!response.transport_error.empty()) {
         return Error{0, "network", response.transport_error, response.transport_detail};
     }
@@ -135,11 +46,6 @@ Result<T> interpret(const HttpResponse& response, ParseFn parse_fn) {
         return Error{static_cast<int>(response.status), "parse", "Unexpected response from server"};
     }
 }
-
-struct CurlGlobal {
-    CurlGlobal() { curl_global_init(CURL_GLOBAL_DEFAULT); }
-    ~CurlGlobal() { curl_global_cleanup(); }
-};
 
 } // namespace
 
@@ -219,17 +125,12 @@ struct Client::Impl {
     template <typename T, typename ParseFn>
     void get(std::string url, ParseFn parse_fn, Callback<T> cb) {
         enqueue([this, url = std::move(url), parse_fn, cb = std::move(cb)]() mutable {
-            auto result = interpret<T>(http_get(url), parse_fn);
+            auto result = interpret<T>(http::get(url, "application/json"), parse_fn);
             if (stopping) return;
             post_to_ui([cb = std::move(cb), result = std::move(result)]() mutable {
                 cb(std::move(result));
             });
         });
-    }
-
-    static CurlGlobal& curl_global() {
-        static CurlGlobal global;
-        return global;
     }
 
     std::string instance_url;
@@ -242,7 +143,7 @@ struct Client::Impl {
 };
 
 Client::Client(std::string instance_url, PostToUi post_to_ui) {
-    Impl::curl_global();
+    http::global_init();
     impl_ = std::make_unique<Impl>(std::move(instance_url), std::move(post_to_ui));
 }
 
@@ -270,9 +171,7 @@ void Client::list_posts(ListingType type,
         url += std::string("&type_=") + to_string(type);
     }
     if (!page_cursor.empty()) {
-        CURL* curl = curl_easy_init();
-        url += "&page_cursor=" + url_encode(curl, page_cursor);
-        curl_easy_cleanup(curl);
+        url += "&page_cursor=" + http::url_encode(page_cursor);
     }
     impl_->get<PostPage>(std::move(url), parse::post_list, std::move(cb));
 }

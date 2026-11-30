@@ -34,7 +34,7 @@ void Styles::init(app::AssetManager& assets, bool dark_mode) {
                              &lv_font_montserrat_10);
 
         for (auto* style : {&text_, &muted_, &accent_, &positive_, &negative_, &warning_,
-                            &item_, &selected_, &footer_, &popup_}) {
+                            &item_, &selected_, &footer_, &popup_, &image_box_}) {
             lv_style_init(style);
         }
         initialized_ = true;
@@ -81,8 +81,16 @@ void Styles::apply_palette(bool dark_mode) {
     lv_style_set_shadow_opa(&popup_, LV_OPA_40);
     lv_style_set_shadow_color(&popup_, lv_color_black());
 
+    lv_style_set_bg_color(&image_box_, colors_.surface);
+    lv_style_set_bg_opa(&image_box_, LV_OPA_COVER);
+    lv_style_set_border_color(&image_box_, colors_.border);
+    lv_style_set_border_width(&image_box_, 1);
+    lv_style_set_radius(&image_box_, 3);
+    lv_style_set_clip_corner(&image_box_, true);
+    lv_style_set_text_color(&image_box_, colors_.text_disabled);
+
     for (auto* style : {&text_, &muted_, &accent_, &positive_, &negative_, &warning_,
-                        &item_, &selected_, &footer_, &popup_}) {
+                        &item_, &selected_, &footer_, &popup_, &image_box_}) {
         lv_obj_report_style_change(style);
     }
 }

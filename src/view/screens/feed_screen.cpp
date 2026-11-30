@@ -8,6 +8,8 @@
 #include "post_screen.h"
 #include "styles.h"
 #include "text.h"
+#include "image.h"
+#include "image_box.h"
 
 #include <algorithm>
 
@@ -16,6 +18,19 @@ namespace {
 
 constexpr int kPageSize = 20;
 constexpr int kLoadMoreThreshold = 4;
+constexpr int kThumbSize = 40;
+// Thumbnails are requested a little larger than shown, which lets pict-rs
+// share them across screens and keeps the downscale sharp.
+constexpr int kThumbRequest = 96;
+
+// Thumbnail candidates, best first: Lemmy's own thumbnail, then the link
+// itself when it points straight at an image.
+std::vector<std::string> preview_urls(const lemmy::Post& post) {
+    std::vector<std::string> urls;
+    if (!post.thumbnail_url.empty()) urls.push_back(lemmy::image::sized_url(post.thumbnail_url, kThumbRequest));
+    if (lemmy::image::looks_like_image_url(post.url)) urls.push_back(lemmy::image::sized_url(post.url, kThumbRequest));
+    return urls;
+}
 
 const lemmy::ListingType kFeedChoices[] = {lemmy::ListingType::Local, lemmy::ListingType::All};
 
@@ -68,16 +83,16 @@ std::string FeedScreen::title() const {
 
 std::vector<view::widgets::HelpRow> FeedScreen::help_rows() const {
     std::vector<view::widgets::HelpRow> rows = {
-        {"j k / Up Down", "Move"},
+        {"f x / j k", "Up / down"},
         {"Space  b", "Page down / up"},
-        {"Enter / Right", "Open post"},
+        {"Enter / c", "Open post"},
         {"o", "Sort"},
     };
     if (community_) {
-        rows.push_back({"Esc / Left", "Back"});
+        rows.push_back({"Esc / z", "Back"});
     } else {
-        rows.push_back({"f", "Feed: Local / All"});
-        rows.push_back({"c", "Open post's community"});
+        rows.push_back({"v", "Feed: Local / All"});
+        rows.push_back({"h", "Open post's community"});
         rows.push_back({"i", "Switch instance"});
     }
     rows.push_back({"g", "Top + refresh"});
@@ -89,9 +104,9 @@ void FeedScreen::build_content(lv_obj_t* content) {
     list_ = std::make_unique<view::widgets::SelectableList>(content);
     list_->set_on_selection_changed([this](int) { maybe_load_more(); });
     if (community_) {
-        set_footer("j/k move  Enter open  o sort  g refresh  Esc back  ? keys");
+        set_footer("f/x move  c open  o sort  g refresh  z back  ? keys");
     } else {
-        set_footer("j/k move  Enter open  f feed  o sort  c community  ? keys");
+        set_footer("f/x move  c open  v feed  o sort  h community  ? keys");
     }
     reload();
 }
@@ -179,8 +194,33 @@ void FeedScreen::on_page(lemmy::Result<lemmy::PostPage> result, bool first_page)
 void FeedScreen::append_post_item(const lemmy::Post& post) {
     auto& styles = view::Styles::get();
     auto* item = list_->add_item();
+    lv_obj_t* text_column = item;
 
-    auto* title = lv_label_create(item);
+    const auto thumbnail_urls = preview_urls(post);
+    if (!thumbnail_urls.empty()) {
+        lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(item, 5, 0);
+
+        auto* thumb = view::widgets::image_box_create(item, kThumbSize, kThumbSize);
+        if (post.nsfw) {
+            view::widgets::image_box_set_message(thumb, "NSFW");
+        } else {
+            view::widgets::image_box_load(thumb, host().images(), thumbnail_urls,
+                                          {lemmy::image::Fit::Cover, false, false});
+        }
+
+        text_column = lv_obj_create(item);
+        lv_obj_remove_style_all(text_column);
+        lv_obj_set_height(text_column, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(text_column, 1);
+        lv_obj_set_flex_flow(text_column, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(text_column, 1, 0);
+        lv_obj_clear_flag(text_column, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(text_column, LV_OBJ_FLAG_CLICKABLE);
+    }
+
+    auto* title = lv_label_create(text_column);
     lv_label_set_text(title, lemmy::text::single_line(lemmy::text::markdown_to_plain(post.name)).c_str());
     lv_obj_set_width(title, LV_PCT(100));
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
@@ -188,7 +228,7 @@ void FeedScreen::append_post_item(const lemmy::Post& post) {
     lv_obj_set_style_max_height(title, lv_font_get_line_height(styles.fonts().item) * 2 + 2, 0);
     lv_obj_add_style(title, post.read ? styles.muted() : styles.text(), 0);
 
-    auto* meta = lv_label_create(item);
+    auto* meta = lv_label_create(text_column);
     lv_label_set_text(meta, post_meta(post, !community_).c_str());
     lv_obj_set_width(meta, LV_PCT(100));
     lv_label_set_long_mode(meta, LV_LABEL_LONG_DOT);
@@ -291,10 +331,10 @@ bool FeedScreen::handle_key(uint32_t key) {
 
     if (!community_) {
         switch (key) {
-            case 'f':
+            case 'v':
                 pick_feed();
                 return true;
-            case 'c':
+            case 'h':
                 open_selected_community();
                 return true;
             case 'i':

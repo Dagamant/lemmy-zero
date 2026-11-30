@@ -219,6 +219,7 @@ private:
         if (long_pressed || !navigator_) {
             return false;
         }
+        key = map_letter_arrows(key);
         if (navigator_->handle_key(key)) {
             return true;
         }
@@ -231,6 +232,22 @@ private:
             return true;
         }
         return false;
+    }
+
+    // Outside text entry, the arrow keys printed on the keyboard work without
+    // Fn: f = up, x = down, z = left, c = right.
+    uint32_t map_letter_arrows(uint32_t key) const {
+        auto* screen = navigator_ ? navigator_->top() : nullptr;
+        if (!screen || screen->accepts_text()) {
+            return key;
+        }
+        switch (key) {
+            case 'f': return LV_KEY_UP;
+            case 'x': return LV_KEY_DOWN;
+            case 'z': return LV_KEY_LEFT;
+            case 'c': return LV_KEY_RIGHT;
+            default: return key;
+        }
     }
 
     void handle_release(uint32_t key) {

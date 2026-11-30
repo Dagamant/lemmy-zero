@@ -12,6 +12,7 @@ on this hardware.
 <p align="center">
   <img src="screenshot/lemmy-zero-feed.png" alt="Feed" width="320">
   <img src="screenshot/lemmy-zero-post.png" alt="Post" width="320">
+  <img src="screenshot/lemmy-zero-viewer.png" alt="Image viewer" width="320">
 </p>
 <p align="center">
   <img src="screenshot/lemmy-zero-comments.png" alt="Comments" width="320">
@@ -27,11 +28,11 @@ on this hardware.
 
 | Milestone | What you get |
 |---|---|
-| **M1 – Read-only browsing** | Pick an instance, browse Subscribed/Local/All feeds anonymously, sort, open a post, read threaded comments, page through results. |
+| **M1 – Read-only browsing** | Pick an instance, browse Local/All feeds anonymously, sort, open a post, read threaded comments, page through results, see images. |
 | **M2 – Account & interaction** | Log in (incl. 2FA), upvote/downvote, save, subscribe/unsubscribe, mark read, hide read posts. |
 | **M3 – Writing** | Reply to posts and comments, edit/delete your own, create text and link posts. |
 | **M4 – Inbox & people** | Replies, mentions, private messages, unread badge, user profiles, community info. |
-| **M5 – Polish** | Search, multiple accounts, blocks, keyword filters, NSFW handling, favourites, settings, image thumbnails. |
+| **M5 – Polish** | Search, multiple accounts, blocks, keyword filters, NSFW handling, favourites, settings. |
 
 The full Voyager feature inventory, with what is in, deferred, or out (and
 why), is in [docs/FEATURES.md](docs/FEATURES.md). Lemmy API notes are in
@@ -40,22 +41,35 @@ why), is in [docs/FEATURES.md](docs/FEATURES.md). Lemmy API notes are in
 ## Controls
 
 Every screen shows its main keys in the footer; `?` (or `Fn+H`) shows them all.
-On the CardputerZero, arrow keys are `Fn+F` (up), `Fn+X` (down), `Fn+Z` (left)
-and `Fn+C` (right), so the letter shortcuts below are usually quicker.
+The CardputerZero has no arrow keys, so outside text fields the plain letters
+`f` (up), `x` (down), `z` (left) and `c` (right) act as arrows, matching the
+arrows printed on those keys. `Fn+F/X/Z/C` also work, and so do real arrow
+keys in the desktop simulator. In text fields (the instance address) the
+letters type normally.
 
-| Key | Feed | Post |
-|---|---|---|
-| `j` `k` / `↑` `↓` | Move | Move; scrolls through long text first |
-| `Space` / `b` | Page down / up | Page down / up |
-| `Enter` / `→` | Open post | Collapse comment, or load more replies |
-| `Esc` / `←` | Back (hold `Esc` on the first screen to exit) | Back |
-| `o` | Sort posts | Sort comments |
-| `f` | Feed: Local / All | |
-| `c` | Open the post's community | Collapse / expand thread |
-| `i` | Switch instance | |
-| `g` | Back to top and refresh | Refresh comments |
-| `t` | Light / dark theme | Light / dark theme |
-| `Fn+J` | Screenshot | Screenshot |
+| Key | Feed | Post | Image |
+|---|---|---|---|
+| `f` `x` / `j` `k` | Move | Move; scrolls through long text first | Scroll (full width) |
+| `Space` / `b` | Page down / up | Page down / up | Page down / up |
+| `Enter` / `c` | Open post | On the post: show image, then open it full screen. On a comment: collapse, or load more replies | Fit screen / full width |
+| `Esc` / `z` | Back (hold `Esc` on the first screen to exit) | Back | Back |
+| `o` | Sort posts | Sort comments | |
+| `v` | Feed: Local / All | | |
+| `h` | Open the post's community | | |
+| `e` | | Collapse / expand thread | |
+| `i` | Switch instance | | |
+| `g` | Back to top and refresh | Refresh comments | |
+| `t` | Light / dark theme | Light / dark theme | Light / dark theme |
+| `Fn+J` | Screenshot | Screenshot | Screenshot |
+
+### Images
+
+Posts with an image or a link preview show a thumbnail in the feed and a
+larger image at the top of the post; press `Enter` on the post for a
+full-screen viewer. JPEG and PNG are decoded on the device. Images hosted by
+Lemmy (pict-rs) are requested pre-sized as JPEG, which also covers WebP, AVIF
+and GIF (first frame). NSFW images stay hidden until you press `Enter` on the
+post.
 
 Planned for later milestones: `u`/`d` vote, `s` save, `r` reply, `n` new post,
 `/` search, `m` inbox.

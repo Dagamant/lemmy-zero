@@ -21,6 +21,7 @@ public:
 
     bool handle_key(uint32_t key) override;
     std::string title() const override { return "Choose an instance"; }
+    bool accepts_text() const override { return true; }
     std::string help_badge() const override { return "INSTANCE"; }
     std::vector<view::widgets::HelpRow> help_rows() const override;
 

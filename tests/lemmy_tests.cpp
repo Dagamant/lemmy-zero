@@ -8,6 +8,7 @@
 #include "client.h"
 #include "comment_tree.h"
 #include "parse.h"
+#include "image.h"
 #include "text.h"
 
 #include <cstdio>
@@ -195,6 +196,52 @@ void test_sort_names() {
     CHECK(lemmy::listing_type_from_string("Local") == lemmy::ListingType::Local);
 }
 
+void test_images() {
+    using lemmy::image::Fit;
+    std::string error;
+
+    // 64x32: left half red, right half blue.
+    auto jpg = lemmy::image::decode(fixture("sample.jpg"), 400, 400, Fit::Contain, error);
+    CHECK(error.empty());
+    CHECK_EQ(jpg.width, 64);  // never enlarged
+    CHECK_EQ(jpg.height, 32);
+    const uint32_t left = jpg.pixels[16 * 64 + 8];
+    const uint32_t right = jpg.pixels[16 * 64 + 56];
+    CHECK((left >> 24) == 0xFF);
+    CHECK(((left >> 16) & 0xFF) > 200 && (left & 0xFF) < 60);    // red
+    CHECK(((right >> 16) & 0xFF) < 60 && (right & 0xFF) > 200);  // blue
+
+    auto half = lemmy::image::decode(fixture("sample.jpg"), 32, 32, Fit::Contain, error);
+    CHECK_EQ(half.width, 32);
+    CHECK_EQ(half.height, 16);
+    auto cover = lemmy::image::decode(fixture("sample.jpg"), 16, 16, Fit::Cover, error);
+    CHECK_EQ(cover.width, 16);
+    CHECK_EQ(cover.height, 16);
+
+    // 10x20 PNG: top half opaque green, bottom half transparent.
+    auto png = lemmy::image::decode(fixture("sample.png"), 100, 100, Fit::Contain, error);
+    CHECK(error.empty());
+    CHECK_EQ(png.width, 10);
+    CHECK_EQ(png.height, 20);
+    CHECK_EQ(png.pixels[2 * 10 + 5], 0xFF00FF00u);
+    CHECK_EQ(png.pixels[15 * 10 + 5] >> 24, 0u);
+
+    auto bad = lemmy::image::decode("<html>nope</html>", 50, 50, Fit::Contain, error);
+    CHECK(bad.empty());
+    CHECK(!error.empty());
+    error.clear();
+    auto webp = lemmy::image::decode(std::string("RIFF\0\0\0\0WEBPVP8 ", 16), 50, 50, Fit::Contain, error);
+    CHECK(webp.empty());
+    CHECK(error.find("WebP") != std::string::npos);
+
+    CHECK(lemmy::image::looks_like_image_url("https://lemmy.world/pictrs/image/abc.jpeg"));
+    CHECK(lemmy::image::looks_like_image_url("https://i.imgur.com/x.PNG?raw=1"));
+    CHECK(!lemmy::image::looks_like_image_url("https://example.com/article"));
+    CHECK_EQ(lemmy::image::sized_url("https://lemmy.world/pictrs/image/abc.webp?x=1", 96),
+             std::string("https://lemmy.world/pictrs/image/abc.webp?format=jpg&thumbnail=96"));
+    CHECK_EQ(lemmy::image::sized_url("https://i.imgur.com/x.jpg", 96), std::string("https://i.imgur.com/x.jpg"));
+}
+
 } // namespace
 
 int main() {
@@ -207,6 +254,7 @@ int main() {
     test_text_helpers();
     test_instance_url();
     test_sort_names();
+    test_images();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

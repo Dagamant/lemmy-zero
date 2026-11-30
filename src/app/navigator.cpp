@@ -31,7 +31,9 @@ Navigator::Navigator(viewmodel::BaseViewModel& view_model,
       assets_(assets),
       dispatcher_(dispatcher),
       toast_(std::move(toast)),
-      save_(std::move(save)) {}
+      save_(std::move(save)),
+      images_(std::make_unique<lemmy::ImageLoader>(
+          [this](lemmy::UiTask task) { dispatcher_.post(std::move(task)); })) {}
 
 Navigator::~Navigator() {
     lv_async_call_cancel(flush_cb, this);
@@ -39,6 +41,7 @@ Navigator::~Navigator() {
     while (!stack_.empty()) stack_.pop_back();
     retire(std::move(pending_client_));
     retire(std::move(client_));
+    images_.reset();
 }
 
 std::unique_ptr<lemmy::Client> Navigator::make_client(const std::string& url) {
