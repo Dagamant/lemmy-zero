@@ -493,7 +493,7 @@ Package layout:
 | `/usr/share/lemmy-zero/` | Runtime assets: fonts, images, audio. |
 | `/usr/share/APPLaunch/applications/lemmy-zero.desktop` | APPLaunch launcher entry. |
 | `/usr/share/APPLaunch/share/images/lemmy-zero*.png` | APPLaunch launcher icons/fallbacks. |
-| `/usr/lib/systemd/system/lemmy-zero.service` | Optional systemd service for embedded autostart. |
+| `/usr/lib/systemd/system/lemmy-zero.service` | Optional systemd service for embedded autostart. Runs as an unprivileged dynamic user (groups `video` and `input`) and keeps its settings and logins in `/var/lib/lemmy-zero`. |
 | `/usr/share/doc/lemmy-zero/` | README and third-party asset license notes. |
 
 Build and package:
