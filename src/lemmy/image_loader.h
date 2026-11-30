@@ -1,7 +1,8 @@
 /*
  * SPDX-License-Identifier: MIT
  *
- * Downloads and decodes images on background threads, with an in-memory
+ * Downloads (or, for file:// URLs, reads) and decodes images on background
+ * threads, with an in-memory
  * cache of decoded bitmaps. Results are delivered through `post_to_ui`, like
  * Client. The most recent request is served first, so the rows on screen
  * load before ones the user has already scrolled past.

@@ -14,6 +14,8 @@
 #include <cctype>
 #include <condition_variable>
 #include <deque>
+#include <fstream>
+#include <sstream>
 #include <mutex>
 #include <thread>
 
@@ -39,6 +41,15 @@ std::string friendly_error(const std::string& code) {
     if (code == "couldnt_save_post" || code == "couldnt_save_comment") return "Couldn't save";
     if (code == "community_follower_already_exists") return "Already subscribed";
     if (code == "unknown_endpoint" || code == "unknown") return "Not supported by this instance";
+    if (code == "no_post_edit_allowed" || code == "no_comment_edit_allowed") return "You can't edit that";
+    if (code == "couldnt_create_comment") return "Couldn't post the comment";
+    if (code == "couldnt_create_post") return "Couldn't create the post";
+    if (code == "only_mods_can_post_in_community") return "Only moderators can post here";
+    if (code == "invalid_post_title") return "The title isn't allowed";
+    if (code == "invalid_url") return "That link isn't valid";
+    if (code == "post_title_too_long") return "The title is too long";
+    if (code == "image_upload_disabled") return "This instance doesn't allow image uploads";
+    if (code == "file_too_large" || code.find("too large") != std::string::npos) return "The image is too large";
     return code;
 }
 
@@ -285,6 +296,93 @@ void Client::mark_post_read(int64_t post_id, bool read, Callback<bool> cb) {
 void Client::hide_post(int64_t post_id, bool hide, Callback<bool> cb) {
     impl_->post<bool>("/post/hide", {{"post_ids", nlohmann::json::array({post_id})}, {"hide", hide}}, parse_success,
                       std::move(cb));
+}
+
+void Client::create_comment(int64_t post_id, std::optional<int64_t> parent_id, const std::string& content,
+                            Callback<Comment> cb) {
+    nlohmann::json body = {{"post_id", post_id}, {"content", content}};
+    if (parent_id) body["parent_id"] = *parent_id;
+    impl_->post<Comment>("/comment", body, parse::comment_response, std::move(cb));
+}
+
+void Client::edit_comment(int64_t comment_id, const std::string& content, Callback<Comment> cb) {
+    impl_->put<Comment>("/comment", {{"comment_id", comment_id}, {"content", content}}, parse::comment_response,
+                        std::move(cb));
+}
+
+void Client::delete_comment(int64_t comment_id, bool deleted, Callback<Comment> cb) {
+    impl_->post<Comment>("/comment/delete", {{"comment_id", comment_id}, {"deleted", deleted}},
+                         parse::comment_response, std::move(cb));
+}
+
+namespace {
+nlohmann::json post_fields(const PostDraft& draft) {
+    nlohmann::json body = {{"name", draft.name}, {"nsfw", draft.nsfw}};
+    if (!draft.url.empty()) body["url"] = draft.url;
+    if (!draft.body.empty()) body["body"] = draft.body;
+    return body;
+}
+} // namespace
+
+void Client::create_post(const PostDraft& draft, Callback<Post> cb) {
+    auto body = post_fields(draft);
+    body["community_id"] = draft.community_id;
+    impl_->post<Post>("/post", body, parse::post_response, std::move(cb));
+}
+
+void Client::edit_post(int64_t post_id, const PostDraft& draft, Callback<Post> cb) {
+    auto body = post_fields(draft);
+    body["post_id"] = post_id;
+    impl_->put<Post>("/post", body, parse::post_response, std::move(cb));
+}
+
+void Client::delete_post(int64_t post_id, bool deleted, Callback<Post> cb) {
+    impl_->post<Post>("/post/delete", {{"post_id", post_id}, {"deleted", deleted}}, parse::post_response,
+                      std::move(cb));
+}
+
+namespace {
+std::string image_content_type(const std::string& path) {
+    std::string lower = path;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    auto ends = [&lower](const char* ext) {
+        const std::string e(ext);
+        return lower.size() >= e.size() && lower.compare(lower.size() - e.size(), e.size(), e) == 0;
+    };
+    if (ends(".png")) return "image/png";
+    if (ends(".webp")) return "image/webp";
+    if (ends(".gif")) return "image/gif";
+    if (ends(".avif")) return "image/avif";
+    return "image/jpeg";
+}
+} // namespace
+
+void Client::upload_image(const std::string& path, Callback<UploadedImage> cb) {
+    impl_->enqueue([impl = impl_.get(), path, cb = std::move(cb)]() mutable {
+        Result<UploadedImage> result = Error{0, "file", "Couldn't read the image file"};
+        std::ifstream in(path, std::ios::binary);
+        if (in) {
+            std::ostringstream data;
+            data << in.rdbuf();
+            http::Request request;
+            request.method = http::Method::Post;
+            request.url = impl->instance_url + "/pictrs/image";
+            const auto jwt = impl->token();
+            request.bearer_token = jwt;
+            request.cookie = "jwt=" + jwt;  // Lemmy 0.19 reads either
+            request.timeout_seconds = 180;
+            const auto slash = path.find_last_of('/');
+            request.file = http::FilePart{"images[]", slash == std::string::npos ? path : path.substr(slash + 1),
+                                          image_content_type(path), data.str()};
+            const std::string base = impl->instance_url;
+            result = interpret<UploadedImage>(http::perform(request), [&base](const std::string& body) {
+                return parse::upload(body, base);
+            });
+        }
+        if (impl->stopping) return;
+        impl->post_to_ui([cb = std::move(cb), result = std::move(result)]() mutable { cb(std::move(result)); });
+    });
 }
 
 void Client::list_subscriptions(int page, int limit, Callback<std::vector<Community>> cb) {

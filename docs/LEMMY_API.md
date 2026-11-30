@@ -45,7 +45,8 @@ example, `post/hide` needs 0.19.4+).
 | M2 | `GET /post/list?saved_only=true` | Saved posts feed |
 | M2 | `GET /community/list?type_=Subscribed&page=&limit=50` | Subscriptions list (all pages, sorted by name in the app) |
 | M3 | `POST /comment`, `PUT /comment`, `POST /comment/delete` | Reply, edit, delete |
-| M3 | `POST /post`, `PUT /post`, `POST /post/delete` | Create, edit, delete posts |
+| M3 | `POST /post`, `PUT /post`, `POST /post/delete` | Create, edit, delete posts (`{name, community_id, url?, body?, nsfw}`) |
+| M3 | `POST /pictrs/image` (not under `/api/v3`) | Image upload: multipart field `images[]`, auth by `Authorization: Bearer` and `Cookie: jwt=`. Returns `{msg:"ok", files:[{file, delete_token}]}`; the image is `<instance>/pictrs/image/<file>` and is used as the post URL |
 | M4 | `GET /user/replies`, `GET /user/mention`, `GET /private_message/list` | Inbox |
 | M4 | `GET /user/unread_count`, `POST /user/mark_all_as_read` | Badge, mark read |
 | M4 | `POST /private_message` | Send PM |

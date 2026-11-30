@@ -6,6 +6,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <stdexcept>
+
 namespace lemmy::parse {
 namespace {
 
@@ -210,10 +212,28 @@ std::vector<Community> community_list(const std::string& body) {
     return out;
 }
 
+UploadedImage upload(const std::string& body, const std::string& instance_url) {
+    const auto j = json::parse(body);
+    UploadedImage out;
+    auto files = j.find("files");
+    if (str(j, "msg") != "ok" || files == j.end() || !files->is_array() || files->empty()) {
+        throw std::runtime_error("upload failed: " + str(j, "msg"));
+    }
+    const auto& file = (*files)[0];
+    std::string base = instance_url;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    out.url = base + "/pictrs/image/" + str(file, "file");
+    out.delete_token = str(file, "delete_token");
+    return out;
+}
+
 std::string error_code(const std::string& body) {
     const auto j = json::parse(body, nullptr, false);
     if (j.is_discarded() || !j.is_object()) return {};
-    return str(j, "error");
+    auto code = str(j, "error");
+    // pict-rs answers {"msg": "..."} instead.
+    if (code.empty() && str(j, "msg") != "ok") code = str(j, "msg");
+    return code;
 }
 
 } // namespace lemmy::parse

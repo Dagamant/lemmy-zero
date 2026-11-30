@@ -10,6 +10,7 @@
 #include "instance_screen.h"
 #include "login_screen.h"
 #include "post_actions.h"
+#include "post_composer_screen.h"
 #include "post_screen.h"
 #include "styles.h"
 #include "subscriptions_screen.h"
@@ -124,7 +125,7 @@ std::vector<view::widgets::HelpRow> FeedScreen::help_rows() const {
         {"f x  Space b", "Move, page down / up"},
         {"Enter / c", "Open post"},
         {"u  d", "Upvote / downvote"},
-        {"s  Del", "Save / hide post"},
+        {"s  Del  n", "Save / hide / new post"},
         {"p", "View post's image"},
     };
     switch (kind_) {
@@ -347,6 +348,12 @@ void FeedScreen::update_row(size_t index) {
 void FeedScreen::apply_post(const lemmy::Post& post) {
     for (size_t i = 0; i < posts_.size(); ++i) {
         if (posts_[i].id != post.id) continue;
+        if (post.deleted) {
+            list_->remove(i);
+            posts_.erase(posts_.begin() + static_cast<long>(i));
+            rows_.erase(rows_.begin() + static_cast<long>(i));
+            return;
+        }
         // Responses to writes can lack fields the list had; keep the read mark.
         const bool read = posts_[i].read || post.read;
         posts_[i] = post;
@@ -456,6 +463,18 @@ void FeedScreen::toggle_subscription() {
                 host().toast((follow ? "Joined " : "Left ") + name, ToastKind::Success);
             }
         }));
+}
+
+void FeedScreen::new_post() {
+    if (kind_ == Kind::Saved) return;
+    if (!actions::require_login(host(), "post")) return;
+    host().push(std::make_unique<PostComposerScreen>(
+        host(), view_model(), assets(), community_, guarded([this](const lemmy::Post& post) {
+            // Refresh the feed behind it and open the new post.
+            reload();
+            host().push(std::make_unique<PostScreen>(host(), view_model(), assets(), post,
+                                                     guarded([this](const lemmy::Post& p) { apply_post(p); })));
+        })));
 }
 
 void FeedScreen::open_account_menu() {
@@ -573,6 +592,9 @@ bool FeedScreen::handle_key(uint32_t key) {
             return true;
         case 'a':
             open_account_menu();
+            return true;
+        case 'n':
+            new_post();
             return true;
         case 'g':
         case LV_KEY_HOME:

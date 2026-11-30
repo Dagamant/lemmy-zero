@@ -67,6 +67,7 @@ private:
     void hide_selected();
     void toggle_subscription();
     void open_account_menu();
+    void new_post();
     void pick_feed();
     void pick_sort();
     void maybe_load_more();

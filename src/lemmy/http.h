@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <atomic>
+#include <optional>
 #include <string>
 
 namespace lemmy::http {
@@ -25,12 +26,23 @@ void global_init();
 
 enum class Method { Get, Post, Put };
 
+// A file sent as multipart/form-data (POST only).
+struct FilePart {
+    std::string field;         // form field name, e.g. "images[]"
+    std::string filename;
+    std::string content_type;  // e.g. "image/jpeg"
+    std::string data;
+};
+
 struct Request {
     Method method = Method::Get;
     std::string url;
     std::string accept = "application/json";
     std::string json_body;     // sent as application/json for POST/PUT
     std::string bearer_token;  // "Authorization: Bearer ..." when not empty
+    std::string cookie;        // "Cookie: ..." when not empty
+    std::optional<FilePart> file;  // replaces json_body when set
+    long timeout_seconds = 20;
     size_t max_bytes = 8 * 1024 * 1024;
     const std::atomic<bool>* cancel = nullptr;  // stops the transfer when true
 };

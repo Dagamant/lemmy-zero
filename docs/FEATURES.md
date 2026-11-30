@@ -46,11 +46,11 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Collapse comment threads | **In – M1** | `e` toggles. |
 | Single comment thread context view | **In – M4** | Used when opening a reply/mention from the inbox. |
 | Upvote / downvote posts and comments | **In – M2** | `u` / `d`. Respect instances with downvotes disabled. |
-| Reply to posts and comments | **In – M3** | Full-screen text editor using the hardware keyboard. |
-| Edit / delete own comments | **In – M3** | |
-| Create posts (text, link) | **In – M3** | Title, URL, body, NSFW flag. |
-| Create posts with photo upload | **Out** | No camera/file picker workflow worth it on this device. |
-| Edit / delete own posts | **In – M3** | |
+| Reply to posts and comments | **In – M3** | `r`. Full-screen text editor using the hardware keyboard. |
+| Edit / delete own comments | **In – M3** | `m` on the comment. Delete asks first. |
+| Create posts (text, link) | **In – M3** | `n`. Community (from your subscriptions), title, URL, body, NSFW flag. |
+| Create posts with photo upload | **In – M3** | Simple file picker with preview for pictures stored on the device (JPEG, PNG, WebP, GIF), uploaded to pict-rs. No camera. |
+| Edit / delete own posts | **In – M3** | `m` on the post. |
 | Highlight new comments since last visit | **Later** | Needs local read-state tracking. |
 | Open links | **Later** | Show the URL and offer a QR code to open it on a phone. |
 | Images in posts | **In – M1** | Feed thumbnails, a large image in the post, full-screen viewer. JPEG/PNG decoded on device; pict-rs `?format=jpg&thumbnail=N` converts other formats. |
@@ -128,8 +128,8 @@ is solid. **Out** = doesn't fit the hardware or the app.
    viewer), letter arrow keys.
 2. **M2 – Account & interaction.** ✅ Done: Login (+2FA), token storage, votes, save,
    subscribe, mark read, hide post, subscriptions list.
-3. **M3 – Writing.** Text editor screen, reply, edit/delete, create text/link
-   post.
+3. **M3 – Writing.** ✅ Done: Text editor screen, reply, edit/delete, create
+   text/link/image posts with an on-device image picker.
 4. **M4 – Inbox & people.** Inbox (replies, mentions, PMs), unread badge,
    comment context view, user profile, community sidebar.
 5. **M5 – Polish.** Search, multiple accounts, blocks, keyword filters, NSFW

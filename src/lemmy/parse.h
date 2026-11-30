@@ -27,6 +27,9 @@ Comment comment_response(const std::string& body);
 Community community_response(const std::string& body);
 // {communities: [community_view, ...]}
 std::vector<Community> community_list(const std::string& body);
+// pict-rs upload response {"msg":"ok","files":[{"file","delete_token"}]}.
+// Throws if the upload wasn't accepted.
+UploadedImage upload(const std::string& body, const std::string& instance_url);
 
 // Lemmy errors look like {"error":"couldnt_find_post"}; returns "" if absent.
 std::string error_code(const std::string& body);

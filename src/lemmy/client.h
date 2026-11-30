@@ -92,6 +92,17 @@ public:
     void mark_post_read(int64_t post_id, bool read, Callback<bool> cb);
     // Lemmy 0.19.4+.
     void hide_post(int64_t post_id, bool hide, Callback<bool> cb);
+    // Writing. parent_id empty = top-level comment on the post.
+    void create_comment(int64_t post_id, std::optional<int64_t> parent_id, const std::string& content,
+                        Callback<Comment> cb);
+    void edit_comment(int64_t comment_id, const std::string& content, Callback<Comment> cb);
+    void delete_comment(int64_t comment_id, bool deleted, Callback<Comment> cb);
+    void create_post(const PostDraft& draft, Callback<Post> cb);
+    void edit_post(int64_t post_id, const PostDraft& draft, Callback<Post> cb);
+    void delete_post(int64_t post_id, bool deleted, Callback<Post> cb);
+    // Uploads a local image file to the instance's pict-rs (Lemmy 0.19).
+    void upload_image(const std::string& path, Callback<UploadedImage> cb);
+
     // The logged-in user's subscriptions, one page at a time (page from 1).
     void list_subscriptions(int page, int limit, Callback<std::vector<Community>> cb);
 
