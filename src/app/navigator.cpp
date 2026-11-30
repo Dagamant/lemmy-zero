@@ -26,12 +26,14 @@ Navigator::Navigator(viewmodel::BaseViewModel& view_model,
                      AssetManager& assets,
                      UiDispatcher& dispatcher,
                      ToastFn toast,
-                     SaveFn save)
+                     SaveFn save,
+                     AccountStore accounts)
     : view_model_(view_model),
       assets_(assets),
       dispatcher_(dispatcher),
       toast_(std::move(toast)),
       save_(std::move(save)),
+      accounts_(std::move(accounts)),
       images_(std::make_unique<lemmy::ImageLoader>(
           [this](lemmy::UiTask task) { dispatcher_.post(std::move(task)); })) {}
 
@@ -45,8 +47,50 @@ Navigator::~Navigator() {
 }
 
 std::unique_ptr<lemmy::Client> Navigator::make_client(const std::string& url) {
-    return std::make_unique<lemmy::Client>(
+    auto client = std::make_unique<lemmy::Client>(
         url, [this](lemmy::UiTask task) { dispatcher_.post(std::move(task)); });
+    if (auto account = accounts_.load(); account && account->instance_url == url) {
+        client->set_auth(account->jwt);
+    }
+    return client;
+}
+
+namespace {
+
+bool is_auth_error(const lemmy::Error& error) {
+    return error.code == "not_logged_in" || error.code == "incorrect_login" ||
+           error.http_status == 401;
+}
+
+} // namespace
+
+void Navigator::fetch_site(lemmy::Client& client,
+                           std::function<void(lemmy::Result<lemmy::Site>)> done) {
+    lemmy::Client* raw = &client;
+    auto alive = [this, raw] { return raw == client_.get() || raw == pending_client_.get(); };
+    client.get_site([this, raw, alive, done](lemmy::Result<lemmy::Site> result) {
+        if (!alive()) return;
+        const auto* error = std::get_if<lemmy::Error>(&result);
+        const auto* site = std::get_if<lemmy::Site>(&result);
+        const bool rejected = raw->has_auth() && ((error && is_auth_error(*error)) || (site && !site->logged_in));
+        if (rejected) {
+            // The saved login no longer works (expired or revoked).
+            LOG_WARN("saved login was rejected by {}", raw->instance_url());
+            raw->set_auth("");
+            accounts_.clear();
+            toast("Your login expired. Press a to log in again.", screen::ToastKind::Warning);
+            if (error) {
+                fetch_site(*raw, done);
+                return;
+            }
+        }
+        if (site) {
+            site_ = *site;
+            LOG_INFO("connected to {} (Lemmy {}){}", site_.name, site_.version,
+                     site_.logged_in ? " as " + site_.me.name : "");
+        }
+        if (done) done(std::move(result));
+    });
 }
 
 void Navigator::start() {
@@ -56,12 +100,20 @@ void Navigator::start() {
         return;
     }
     client_ = make_client(url);
-    reset_to(std::make_unique<screen::FeedScreen>(*this, view_model_, assets_));
+    // Assume the saved login works until the server says otherwise, so the
+    // Subscribed feed can load right away.
+    site_.logged_in = client_->has_auth();
+    auto& listing = view_model_.settings().listing;
+    if (!site_.logged_in && listing == lemmy::ListingType::Subscribed) listing = lemmy::ListingType::Local;
+    open_home();
     // Site info (e.g. whether downvotes are enabled) arrives in the background.
-    client_->get_site([this](lemmy::Result<lemmy::Site> result) {
-        if (auto* site = std::get_if<lemmy::Site>(&result)) {
-            site_ = *site;
-            LOG_INFO("connected to {} (Lemmy {})", site_.name, site_.version);
+    const bool assumed_login = site_.logged_in;
+    fetch_site(*client_, [this, assumed_login](lemmy::Result<lemmy::Site>) {
+        if (assumed_login && !site_.logged_in) {
+            if (view_model_.settings().listing == lemmy::ListingType::Subscribed) {
+                view_model_.settings().listing = lemmy::ListingType::Local;
+            }
+            open_home();
         }
     });
 }
@@ -69,21 +121,94 @@ void Navigator::start() {
 void Navigator::connect(const std::string& instance_url,
                         std::function<void(const lemmy::Error&)> failed) {
     pending_client_ = make_client(instance_url);
-    pending_client_->get_site([this, instance_url, failed](lemmy::Result<lemmy::Site> result) {
+    fetch_site(*pending_client_, [this, instance_url, failed](lemmy::Result<lemmy::Site> result) {
         if (auto* error = std::get_if<lemmy::Error>(&result)) {
             LOG_WARN("could not connect to {}: {} {}", instance_url, error->message, error->detail);
             retire(std::move(pending_client_));
             if (failed) failed(*error);
             return;
         }
-        site_ = std::get<lemmy::Site>(result);
-        LOG_INFO("connected to {} (Lemmy {})", site_.name, site_.version);
         view_model_.settings().instance_url = instance_url;
+        auto& listing = view_model_.settings().listing;
+        if (!site_.logged_in && listing == lemmy::ListingType::Subscribed) listing = lemmy::ListingType::Local;
         save_settings();
         retire(std::move(client_));
         client_ = std::move(pending_client_);
-        reset_to(std::make_unique<screen::FeedScreen>(*this, view_model_, assets_));
+        open_home();
     });
+}
+
+void Navigator::login(const std::string& username_or_email,
+                      const std::string& password,
+                      const std::string& totp,
+                      std::function<void(const lemmy::Error*)> done) {
+    lemmy::Client* client = client_.get();
+    if (!client) {
+        lemmy::Error error{0, "not_connected", "Pick an instance first"};
+        done(&error);
+        return;
+    }
+    client->login(username_or_email, password, totp,
+                  [this, client, username_or_email, done](lemmy::Result<lemmy::LoginResponse> result) {
+        if (client != client_.get()) return;
+        if (auto* error = std::get_if<lemmy::Error>(&result)) {
+            done(error);
+            return;
+        }
+        const auto& response = std::get<lemmy::LoginResponse>(result);
+        if (response.jwt.empty()) {
+            lemmy::Error error{0, "no_token",
+                               response.verify_email_sent ? "Check your email to verify your account"
+                                                          : "Your sign-up is awaiting approval"};
+            done(&error);
+            return;
+        }
+        const std::string jwt = response.jwt;
+        client->set_auth(jwt);
+        fetch_site(*client, [this, client, jwt, username_or_email, done](lemmy::Result<lemmy::Site> site) {
+            if (client != client_.get()) return;
+            if (auto* error = std::get_if<lemmy::Error>(&site)) {
+                done(error);
+                return;
+            }
+            if (!site_.logged_in) {
+                lemmy::Error error{0, "login", "The server didn't accept the login"};
+                done(&error);
+                return;
+            }
+            const std::string name = site_.me.name.empty() ? username_or_email : site_.me.name;
+            if (!accounts_.save({client->instance_url(), name, jwt})) {
+                LOG_WARN("could not save login to {}", accounts_.path());
+                toast("Logged in, but couldn't save the login", screen::ToastKind::Warning);
+            } else {
+                toast("Logged in as " + name, screen::ToastKind::Success);
+            }
+            view_model_.settings().listing = lemmy::ListingType::Subscribed;
+            save_settings();
+            done(nullptr);
+            open_home();
+        });
+    });
+}
+
+void Navigator::logout() {
+    if (auto account = accounts_.load()) lemmy::Client::revoke_token(account->instance_url, account->jwt);
+    accounts_.clear();
+    if (client_) client_->set_auth("");
+    site_.logged_in = false;
+    site_.me = {};
+    site_.follows.clear();
+    if (view_model_.settings().listing == lemmy::ListingType::Subscribed) {
+        view_model_.settings().listing = lemmy::ListingType::Local;
+        save_settings();
+    }
+    toast("Logged out", screen::ToastKind::Info);
+    open_home();
+    if (client_) fetch_site(*client_, nullptr);
+}
+
+void Navigator::open_home() {
+    reset_to(std::make_unique<screen::FeedScreen>(*this, view_model_, assets_));
 }
 
 void Navigator::save_settings() {

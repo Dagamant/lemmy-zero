@@ -252,6 +252,73 @@ void test_images() {
     CHECK_EQ(lemmy::image::sized_url("https://i.imgur.com/x.jpg", 96), std::string("https://i.imgur.com/x.jpg"));
 }
 
+void test_account_parsing() {
+    const auto site = lemmy::parse::site(R"({"version":"0.19.3","site_view":{"site":{"name":"S"},
+        "local_site":{"enable_downvotes":false}},
+        "my_user":{"local_user_view":{"person":{"id":7,"name":"demo","local":true}},
+        "follows":[{"community":{"id":3,"name":"linux","actor_id":"https://x.example/c/linux"}}]}})");
+    CHECK(site.logged_in);
+    CHECK_EQ(site.me.name, std::string("demo"));
+    CHECK_EQ(site.follows.size(), size_t{1});
+    CHECK(site.follows[0].subscribed == lemmy::SubscribedState::Subscribed);
+    CHECK(!site.downvotes_enabled);
+    CHECK(site.version_at_least(0, 19, 3));
+    CHECK(!site.version_at_least(0, 19, 4));
+    CHECK(site.version_at_least(0, 18, 9));
+    lemmy::Site unknown;
+    CHECK(unknown.version_at_least(0, 19, 4));
+
+    const auto login = lemmy::parse::login(R"({"jwt":"abc","registration_created":false,"verify_email_sent":false})");
+    CHECK_EQ(login.jwt, std::string("abc"));
+    const auto pending = lemmy::parse::login(R"({"jwt":null,"registration_created":true})");
+    CHECK(pending.jwt.empty());
+    CHECK(pending.registration_created);
+
+    const auto post = lemmy::parse::post_response(R"({"post_view":{"post":{"id":5,"name":"T"},
+        "creator":{"id":1,"name":"a"},"community":{"id":2,"name":"c"},
+        "counts":{"score":10,"upvotes":11,"downvotes":1},"my_vote":1,"saved":true}})");
+    CHECK_EQ(post.id, int64_t{5});
+    CHECK_EQ(post.my_vote, 1);
+    CHECK(post.saved);
+    CHECK_EQ(post.score, int64_t{10});
+
+    const auto comment = lemmy::parse::comment_response(R"({"comment_view":{"comment":{"id":9,"path":"0.9"},
+        "creator":{"id":1,"name":"a"},"counts":{"score":-2},"my_vote":-1,"saved":false}})");
+    CHECK_EQ(comment.id, int64_t{9});
+    CHECK_EQ(comment.my_vote, -1);
+
+    const auto community = lemmy::parse::community_response(R"({"community_view":{"community":{"id":4,"name":"x"},
+        "subscribed":"Pending","counts":{"subscribers":12}}})");
+    CHECK(community.subscribed == lemmy::SubscribedState::Pending);
+    CHECK_EQ(community.subscribers, int64_t{12});
+
+    const auto list = lemmy::parse::community_list(R"({"communities":[
+        {"community":{"id":1,"name":"a"},"subscribed":"Subscribed","counts":{"subscribers":3}},
+        {"community":{"id":2,"name":"b"},"subscribed":"NotSubscribed","counts":{}}]})");
+    CHECK_EQ(list.size(), size_t{2});
+    CHECK(list[0].subscribed == lemmy::SubscribedState::Subscribed);
+    CHECK(list[1].subscribed == lemmy::SubscribedState::NotSubscribed);
+}
+
+void test_comment_tree_update() {
+    lemmy::CommentTree tree;
+    lemmy::Comment a;
+    a.id = 1;
+    a.path = "0.1";
+    a.score = 3;
+    tree.add({a});
+    lemmy::Comment changed = a;
+    changed.score = 4;
+    changed.my_vote = 1;
+    changed.path = "";  // responses keep the tree's path
+    CHECK(tree.update(changed));
+    CHECK_EQ(tree.find(1)->score, int64_t{4});
+    CHECK_EQ(tree.find(1)->path, std::string("0.1"));
+    lemmy::Comment missing;
+    missing.id = 99;
+    CHECK(!tree.update(missing));
+}
+
 } // namespace
 
 int main() {
@@ -265,6 +332,8 @@ int main() {
     test_instance_url();
     test_sort_names();
     test_images();
+    test_account_parsing();
+    test_comment_tree_update();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

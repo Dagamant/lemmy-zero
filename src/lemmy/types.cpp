@@ -4,6 +4,8 @@
 
 #include "types.h"
 
+#include <cstdio>
+
 #include <array>
 #include <utility>
 
@@ -161,6 +163,16 @@ std::optional<int64_t> Comment::parent_id() const {
     } catch (...) {
         return std::nullopt;
     }
+}
+
+bool Site::version_at_least(int major, int minor, int patch) const {
+    int parts[3] = {0, 0, 0};
+    if (std::sscanf(version.c_str(), "%d.%d.%d", &parts[0], &parts[1], &parts[2]) < 2) return true;
+    const int want[3] = {major, minor, patch};
+    for (int i = 0; i < 3; ++i) {
+        if (parts[i] != want[i]) return parts[i] > want[i];
+    }
+    return true;
 }
 
 } // namespace lemmy

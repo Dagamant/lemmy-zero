@@ -390,7 +390,8 @@ int Application::run() {
         [&shortcuts](const std::string& message, screen::ToastKind kind) {
             shortcuts.toast(message, kind);
         },
-        [&persistence] { persistence.save(); });
+        [&persistence] { persistence.save(); },
+        AccountStore((std::filesystem::path(user_config_path).parent_path() / "account.conf").string()));
     shortcuts.set_navigator(&navigator);
     navigator.start();
 

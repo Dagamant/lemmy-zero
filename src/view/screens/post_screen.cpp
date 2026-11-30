@@ -40,12 +40,14 @@ lv_obj_t* add_label(lv_obj_t* parent, const std::string& text, const lv_font_t* 
 constexpr int kInlineImageHeight = 110;
 constexpr int kInlineImageRequest = 640;
 
+// Uses LVGL recoloring to highlight the user's vote.
 std::string comment_header(const lemmy::Comment& comment, const lemmy::CommentRow& row,
                            const lemmy::Post& post) {
-    std::string header = comment.creator.handle();
+    std::string header = actions::escape_recolor(comment.creator.handle());
     if (comment.creator.id == post.creator.id) header += " (OP)";
     if (comment.creator.bot) header += " [bot]";
-    header += " · ▲" + lemmy::text::compact_number(comment.score);
+    if (comment.saved) header += " ★";
+    header += " · " + actions::score_text(comment.score, comment.my_vote, true);
     header += " · " + lemmy::text::format_age(comment.published);
     if (row.collapsed) {
         header += row.hidden_replies > 0
@@ -66,9 +68,11 @@ std::string comment_body(const lemmy::Comment& comment) {
 PostScreen::PostScreen(Host& host,
                        viewmodel::BaseViewModel& view_model,
                        app::AssetManager& assets,
-                       lemmy::Post post)
+                       lemmy::Post post,
+                       actions::ApplyPost on_post_changed)
     : BaseScreen(host, view_model, assets),
       post_(std::move(post)),
+      on_post_changed_(std::move(on_post_changed)),
       sort_(view_model.settings().comment_sort) {
     init();
 }
@@ -80,14 +84,14 @@ std::string PostScreen::title() const {
 
 std::vector<view::widgets::HelpRow> PostScreen::help_rows() const {
     return {
-        {"f x / j k", "Up / down, scrolls long text"},
-        {"Space  b", "Page down / up"},
+        {"f x  Space b", "Move, page down / up"},
         {"Enter / c", "Open image, collapse, more replies"},
+        {"u  d", "Upvote / downvote"},
+        {"s", "Save post or comment"},
         {"e", "Collapse / expand thread"},
         {"p", "View image full screen"},
         {"o", "Sort comments"},
-        {"g", "Top + refresh comments"},
-        {"t", "Light / dark"},
+        {"g  t", "Refresh / light-dark"},
         {"Esc / z", "Back"},
     };
 }
@@ -103,7 +107,7 @@ void PostScreen::build_content(lv_obj_t* content) {
         if (index <= 0 || index - 1 >= static_cast<int>(rows_.size())) return;
         if (rows_[static_cast<size_t>(index - 1)].kind == Row::Kind::LoadMore) load_comment_page();
     });
-    set_footer("f/x move  Space page  e collapse  o sort  z back  ? keys");
+    set_footer("f/x move  u/d vote  s save  e collapse  z back  ? keys");
     build_header();
     list_->select(0);
     reload_comments();
@@ -138,11 +142,8 @@ void PostScreen::build_header() {
                        lemmy::text::format_age(post_.published);
     add_label(item, meta, styles.fonts().meta, styles.muted());
 
-    std::string stats = "▲" + lemmy::text::compact_number(post_.score) + " (" +
-                        lemmy::text::compact_number(post_.upvotes) + " up, " +
-                        lemmy::text::compact_number(post_.downvotes) + " down) · " +
-                        lemmy::text::compact_number(post_.comments) + " comments";
-    add_label(item, stats, styles.fonts().meta, styles.muted());
+    stats_label_ = add_label(item, post_stats(), styles.fonts().meta, styles.muted());
+    lv_label_set_recolor(stats_label_, true);
 
     if (!post_.url.empty()) {
         add_label(item, post_.url, styles.fonts().meta, styles.accent());
@@ -175,6 +176,66 @@ void PostScreen::open_image() {
         return;
     }
     host().push(ImageScreen::for_post(host(), view_model(), assets(), post_));
+}
+
+std::string PostScreen::post_stats() const {
+    std::string stats = actions::score_text(post_.score, post_.my_vote, true) + " (" +
+                        lemmy::text::compact_number(post_.upvotes) + " up, " +
+                        lemmy::text::compact_number(post_.downvotes) + " down) · " +
+                        lemmy::text::compact_number(post_.comments) + " comments";
+    if (post_.saved) stats += " · ★ Saved";
+    return stats;
+}
+
+void PostScreen::apply_post(const lemmy::Post& post) {
+    if (post.id != post_.id) return;
+    const bool read = post_.read || post.read;
+    post_ = post;
+    post_.read = read;
+    if (stats_label_) lv_label_set_text(stats_label_, post_stats().c_str());
+    if (on_post_changed_) on_post_changed_(post_);
+}
+
+void PostScreen::apply_comment(const lemmy::Comment& comment) {
+    if (!tree_.update(comment)) return;
+    for (size_t i = 0; i < rows_.size() && i < rendered_; ++i) {
+        if (rows_[i].kind != Row::Kind::Comment || rows_[i].comment_id != comment.id || !rows_[i].header) continue;
+        // The matching display row carries collapse state for the header.
+        for (const auto& row : all_rows_) {
+            if (row.kind == lemmy::CommentRow::Kind::Comment && row.comment->id == comment.id) {
+                lv_label_set_text(rows_[i].header, comment_header(*row.comment, row, post_).c_str());
+                break;
+            }
+        }
+    }
+}
+
+void PostScreen::vote_selected(int direction) {
+    const int selected = list_->selected();
+    if (selected == 0) {
+        actions::vote_post(host(), post_, direction, guarded([this](const lemmy::Post& post) { apply_post(post); }));
+        return;
+    }
+    const int index = selected - 1;
+    if (index < 0 || index >= static_cast<int>(rows_.size()) || rows_[index].kind != Row::Kind::Comment) return;
+    if (const auto* comment = tree_.find(rows_[index].comment_id)) {
+        actions::vote_comment(host(), *comment, direction,
+                              guarded([this](const lemmy::Comment& c) { apply_comment(c); }));
+    }
+}
+
+void PostScreen::save_selected() {
+    const int selected = list_->selected();
+    if (selected == 0) {
+        actions::toggle_save_post(host(), post_, guarded([this](const lemmy::Post& post) { apply_post(post); }));
+        return;
+    }
+    const int index = selected - 1;
+    if (index < 0 || index >= static_cast<int>(rows_.size()) || rows_[index].kind != Row::Kind::Comment) return;
+    if (const auto* comment = tree_.find(rows_[index].comment_id)) {
+        actions::toggle_save_comment(host(), *comment,
+                                     guarded([this](const lemmy::Comment& c) { apply_comment(c); }));
+    }
 }
 
 void PostScreen::reload_comments() {
@@ -322,14 +383,15 @@ void PostScreen::render_more(size_t count) {
             continue;
         }
 
-        add_label(item, comment_header(comment, row, post_), styles.fonts().meta_bold,
-                  comment.creator.id == post_.creator.id ? styles.accent() : styles.muted(),
-                  false);
+        auto* header = add_label(item, comment_header(comment, row, post_), styles.fonts().meta_bold,
+                                 comment.creator.id == post_.creator.id ? styles.accent() : styles.muted(),
+                                 false);
+        lv_label_set_recolor(header, true);
         if (!row.collapsed) {
             add_label(item, comment_body(comment), styles.fonts().body,
                       comment.deleted || comment.removed ? styles.muted() : styles.text());
         }
-        rows_.push_back({Row::Kind::Comment, comment.id});
+        rows_.push_back({Row::Kind::Comment, comment.id, header});
     }
 
     if (rendered_ == all_rows_.size()) render_trailing_rows();
@@ -423,6 +485,15 @@ bool PostScreen::handle_key(uint32_t key) {
             return true;
         case 'e':
             toggle_selected();
+            return true;
+        case 'u':
+            vote_selected(1);
+            return true;
+        case 'd':
+            vote_selected(-1);
+            return true;
+        case 's':
+            save_selected();
             return true;
         case 'o':
             pick_sort();

@@ -115,6 +115,28 @@ struct Site {
     std::string version;       // e.g. "0.19.5"
     bool downvotes_enabled{true};
     bool logged_in{};
+    Person me;                 // the logged-in user (when logged_in)
+    std::vector<Community> follows;  // the logged-in user's subscriptions
+
+    // True if the server version is at least major.minor.patch. Unknown or
+    // unparsable versions count as new enough.
+    bool version_at_least(int major, int minor, int patch) const;
+};
+
+struct LoginResponse {
+    std::string jwt;                // empty if login needs another step
+    bool registration_created{};    // application pending approval
+    bool verify_email_sent{};
+};
+
+// What a feed shows. `community_id` overrides `type`.
+struct PostQuery {
+    ListingType type{ListingType::All};
+    PostSort sort{PostSort::Hot};
+    std::optional<int64_t> community_id;
+    bool saved_only{};
+    std::string page_cursor;
+    int limit{20};
 };
 
 struct PostPage {

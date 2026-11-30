@@ -7,6 +7,7 @@
 #pragma once
 
 #include "base_screen.h"
+#include "post_actions.h"
 #include "comment_tree.h"
 #include "picker_popup.h"
 #include "selectable_list.h"
@@ -23,7 +24,8 @@ public:
     PostScreen(Host& host,
                viewmodel::BaseViewModel& view_model,
                app::AssetManager& assets,
-               lemmy::Post post);
+               lemmy::Post post,
+               actions::ApplyPost on_post_changed = nullptr);
 
     bool handle_key(uint32_t key) override;
     std::string title() const override;
@@ -35,6 +37,7 @@ private:
     struct Row {
         enum class Kind { Comment, MoreReplies, LoadMore, Message } kind;
         int64_t comment_id{};
+        lv_obj_t* header{nullptr};  // comment rows: the author/score line
     };
 
     void build_content(lv_obj_t* content) override;
@@ -53,8 +56,15 @@ private:
     void open_image();
     void toggle_selected();
     void pick_sort();
+    void vote_selected(int direction);
+    void save_selected();
+    void apply_post(const lemmy::Post& post);
+    void apply_comment(const lemmy::Comment& comment);
+    std::string post_stats() const;
 
     lemmy::Post post_;
+    actions::ApplyPost on_post_changed_;
+    lv_obj_t* stats_label_{nullptr};
     lemmy::CommentSort sort_;
     std::unique_ptr<view::widgets::SelectableList> list_;
     lv_obj_t* image_box_{nullptr};  // inside the header item, if the post has an image

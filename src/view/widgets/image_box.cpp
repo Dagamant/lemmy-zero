@@ -55,8 +55,10 @@ void show_bitmap(lv_obj_t* box, Holder* holder, lemmy::ImageLoader::BitmapPtr bi
         lv_obj_center(holder->image);
     }
     // Point the widget away before replacing the pixels it may be using.
-    lv_image_set_src(holder->image, nullptr);
-    release_image(holder);
+    if (holder->bitmap) {
+        lv_image_set_src(holder->image, nullptr);
+        release_image(holder);
+    }
 
     holder->bitmap = std::move(bitmap);
     auto& dsc = holder->dsc;

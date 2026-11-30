@@ -17,6 +17,8 @@ on this hardware.
 <p align="center">
   <img src="screenshot/lemmy-zero-comments.png" alt="Comments" width="320">
   <img src="screenshot/lemmy-zero-instance.png" alt="Instance picker" width="320">
+  <img src="screenshot/lemmy-zero-votes.png" alt="Votes and saved posts" width="320">
+  <img src="screenshot/lemmy-zero-login.png" alt="Log in" width="320">
 </p>
 
 > **Status:** M1 (read-only browsing) works in the desktop simulator: pick an
@@ -28,8 +30,8 @@ on this hardware.
 
 | Milestone | What you get |
 |---|---|
-| **M1 – Read-only browsing** | Pick an instance, browse Local/All feeds anonymously, sort, open a post, read threaded comments, page through results, see images. |
-| **M2 – Account & interaction** | Log in (incl. 2FA), upvote/downvote, save, subscribe/unsubscribe, mark read, hide read posts. |
+| **M1 – Read-only browsing** ✅ | Pick an instance, browse Local/All feeds anonymously, sort, open a post, read threaded comments, page through results, see images. |
+| **M2 – Account & interaction** ✅ | Log in (incl. 2FA), upvote/downvote, save, subscribe/unsubscribe, subscriptions list, saved posts, mark read, hide read posts, hide a post. |
 | **M3 – Writing** | Reply to posts and comments, edit/delete your own, create text and link posts. |
 | **M4 – Inbox & people** | Replies, mentions, private messages, unread badge, user profiles, community info. |
 | **M5 – Polish** | Search, multiple accounts, blocks, keyword filters, NSFW handling, favourites, settings. |
@@ -44,8 +46,9 @@ Every screen shows its main keys in the footer; `?` (or `Fn+H`) shows them all.
 The CardputerZero has no arrow keys, so outside text fields the plain letters
 `f` (up), `x` (down), `z` (left) and `c` (right) act as arrows, matching the
 arrows printed on those keys. `Fn+F/X/Z/C` also work, and so do real arrow
-keys in the desktop simulator. In text fields (the instance address) the
-letters type normally.
+keys in the desktop simulator. In text fields (the instance address, the
+login form) the letters type normally, and `Sym` plus a key types the blue
+symbol printed on it (for example `Sym+2` is `@` and `Sym+B` is `.`).
 
 | Key | Feed | Post | Image |
 |---|---|---|---|
@@ -54,8 +57,13 @@ letters type normally.
 | `Enter` / `c` | Open post | On the post: show image, then open it full screen. On a comment: collapse, or load more replies | `Enter`: full width → full size → fit. `c`: pan right |
 | `Esc` / `z` | Back (hold `Esc` on the first screen to exit) | Back | `Esc`: back. `z`: pan left |
 | `p` | View the post's image full screen | View the image full screen | |
+| `u` / `d` | Upvote / downvote (again to undo) | Upvote / downvote the post or selected comment | |
+| `s` | Save / unsave | Save / unsave the post or selected comment | |
+| `Del` | Hide the post (Lemmy 0.19.4+) | | |
+| `a` | Log in, or the account menu: subscriptions, saved posts, hide read posts, log out | | |
+| `m` | Join / leave (community feed and subscriptions list) | | |
 | `o` | Sort posts | Sort comments | |
-| `v` | Feed: Local / All | | |
+| `v` | Feed: Subscribed (logged in) / Local / All | | |
 | `h` | Open the post's community | | |
 | `e` | | Collapse / expand thread | |
 | `i` | Switch instance | | |
@@ -76,8 +84,17 @@ Lemmy (pict-rs) are requested pre-sized as JPEG, which also covers WebP, AVIF
 and GIF (first frame). NSFW images stay hidden until you press `Enter` on the
 post.
 
-Planned for later milestones: `u`/`d` vote, `s` save, `r` reply, `n` new post,
-`/` search, `m` inbox.
+### Logging in
+
+Press `a` and log in with your username (or email) and password; accounts
+with two-factor login are asked for the code. The password is sent only to
+your instance and is never stored. Lemmy Zero keeps the login token in
+`~/.config/lemmy-zero/account.conf`, readable only by you; delete that file
+(or choose Log out) to log out. Logging in opens your Subscribed feed.
+Opening a post marks it read, and "Hide read posts" in the account menu skips
+posts you've already read.
+
+Planned for later milestones: `r` reply, `n` new post, `/` search, inbox.
 
 ## Building
 
@@ -121,6 +138,9 @@ For offline work there is a small fake Lemmy server with sample data:
 python3 tools/mock_lemmy_server.py --port 8536 &
 LEMMY_ZERO_INSTANCE=http://localhost:8536 ./build/linux-x86-64/Debug/lemmy-zero
 ```
+
+It accepts the logins `demo` / `password`, and `twofa` / `password` with 2FA
+code `123456`, and keeps votes, saves and subscriptions in memory.
 
 Unit tests for the API client (JSON parsing, markdown-to-text, comment tree)
 build with the desktop preset:

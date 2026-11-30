@@ -68,6 +68,17 @@ void global_init() {
 
 Response get(const std::string& url, const char* accept, size_t max_bytes,
              const std::atomic<bool>* cancel) {
+    Request request;
+    request.url = url;
+    request.accept = accept;
+    request.max_bytes = max_bytes;
+    request.cancel = cancel;
+    return perform(request);
+}
+
+Response perform(const Request& request) {
+    const auto& url = request.url;
+    const auto* cancel = request.cancel;
     global_init();
     Response response;
     CURL* curl = curl_easy_init();
@@ -76,11 +87,27 @@ Response get(const std::string& url, const char* accept, size_t max_bytes,
         return response;
     }
     char error_buffer[CURL_ERROR_SIZE] = {};
-    const std::string accept_header = std::string("Accept: ") + accept;
+    const std::string accept_header = "Accept: " + request.accept;
     curl_slist* headers = curl_slist_append(nullptr, accept_header.c_str());
-    Sink sink{&response.body, max_bytes};
+    if (!request.bearer_token.empty()) {
+        const std::string auth = "Authorization: Bearer " + request.bearer_token;
+        headers = curl_slist_append(headers, auth.c_str());
+    }
+    if (request.method != Method::Get) {
+        headers = curl_slist_append(headers, "Content-Type: application/json");
+    }
+    Sink sink{&response.body, request.max_bytes};
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    if (request.method == Method::Post) {
+        curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    } else if (request.method == Method::Put) {
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
+    }
+    if (request.method != Method::Get) {
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, request.json_body.c_str());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(request.json_body.size()));
+    }
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "LemmyZero/" LEMMY_ZERO_VERSION);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");

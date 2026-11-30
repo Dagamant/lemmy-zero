@@ -18,6 +18,15 @@ Site site(const std::string& body);
 PostPage post_list(const std::string& body);
 PostDetail post_detail(const std::string& body);
 std::vector<Comment> comment_list(const std::string& body);
+LoginResponse login(const std::string& body);
+// {post_view: ...} from vote/save calls.
+Post post_response(const std::string& body);
+// {comment_view: ...} from vote/save calls.
+Comment comment_response(const std::string& body);
+// {community_view: ...} from follow calls.
+Community community_response(const std::string& body);
+// {communities: [community_view, ...]}
+std::vector<Community> community_list(const std::string& body);
 
 // Lemmy errors look like {"error":"couldnt_find_post"}; returns "" if absent.
 std::string error_code(const std::string& body);

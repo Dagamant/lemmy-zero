@@ -7,8 +7,8 @@
  * `post_to_ui` function given to the constructor, which must run it on the UI
  * thread (see app::UiDispatcher). Callbacks therefore never race with LVGL.
  *
- * Later milestones (login, voting, writing, inbox) add methods here; see
- * docs/LEMMY_API.md.
+ * Once set_auth() has a token, every request is sent with it
+ * (Authorization: Bearer). See docs/LEMMY_API.md.
  */
 
 #pragma once
@@ -57,13 +57,22 @@ public:
 
     const std::string& instance_url() const;
 
+    // Token used for requests queued after this call; empty logs out.
+    void set_auth(const std::string& jwt);
+    bool has_auth() const;
+
     void get_site(Callback<Site> cb);
-    void list_posts(ListingType type,
-                    PostSort sort,
-                    std::optional<int64_t> community_id,
-                    const std::string& page_cursor,
-                    int limit,
-                    Callback<PostPage> cb);
+    // Lemmy errors to expect: incorrect_login, missing_totp_token,
+    // incorrect_totp_token, email_not_verified, registration_application_pending.
+    void login(const std::string& username_or_email,
+               const std::string& password,
+               const std::string& totp,
+               Callback<LoginResponse> cb);
+    // Invalidates a login token on the server, in the background and best
+    // effort (the app forgets the token either way).
+    static void revoke_token(const std::string& instance_url, const std::string& jwt);
+
+    void list_posts(const PostQuery& query, Callback<PostPage> cb);
     void get_post(int64_t post_id, Callback<PostDetail> cb);
     // max_depth limits nesting; with parent_id set, returns that comment's subtree.
     void list_comments(int64_t post_id,
@@ -73,6 +82,18 @@ public:
                        int page,
                        int limit,
                        Callback<std::vector<Comment>> cb);
+
+    // score: 1 up, -1 down, 0 clears. Results carry the updated counts.
+    void vote_post(int64_t post_id, int score, Callback<Post> cb);
+    void vote_comment(int64_t comment_id, int score, Callback<Comment> cb);
+    void save_post(int64_t post_id, bool save, Callback<Post> cb);
+    void save_comment(int64_t comment_id, bool save, Callback<Comment> cb);
+    void follow_community(int64_t community_id, bool follow, Callback<Community> cb);
+    void mark_post_read(int64_t post_id, bool read, Callback<bool> cb);
+    // Lemmy 0.19.4+.
+    void hide_post(int64_t post_id, bool hide, Callback<bool> cb);
+    // The logged-in user's subscriptions, one page at a time (page from 1).
+    void list_subscriptions(int page, int limit, Callback<std::vector<Community>> cb);
 
 private:
     struct Impl;

@@ -3,7 +3,9 @@
 
 Serves made-up sample data for the read-only endpoints the app uses in M1:
 /api/v3/site, /post/list, /post, /comment/list. Responses follow the
-Lemmy 0.19 JSON shapes. Also serves generated sample images under
+Lemmy 0.19 JSON shapes. Accounts: log in as "demo" / "password", or
+"twofa" / "password" with 2FA code 123456. Votes, saves, read marks, hidden
+posts and subscriptions are kept in memory per user. Also serves generated sample images under
 /pictrs/image/ (needs Pillow), honoring pict-rs' ?format=jpg&thumbnail=N.
 
     python3 tools/mock_lemmy_server.py --port 8536
@@ -11,6 +13,8 @@ Lemmy 0.19 JSON shapes. Also serves generated sample images under
 """
 
 import argparse
+import copy
+import threading
 import io
 import math
 import datetime as dt
@@ -258,6 +262,109 @@ def build_comments(posts):
 POSTS = build_posts()
 COMMENTS = build_comments(POSTS)
 
+
+# ---- accounts and per-user state (in memory) ----
+
+ACCOUNTS = {  # username -> (password, totp or None, person id)
+    "demo": ("password", None, 900),
+    "twofa": ("password", "123456", 901),
+}
+REVOKED = set()
+LOCK = threading.Lock()
+
+
+class UserState:
+    def __init__(self, name):
+        self.name = name
+        self.post_votes = {}
+        self.comment_votes = {}
+        self.saved_posts = set()
+        self.saved_comments = set()
+        self.read = set()
+        self.hidden = set()
+        # demo starts subscribed to two communities
+        self.follows = {1, 6}
+
+
+STATES = {}
+
+
+def state_for(name):
+    with LOCK:
+        if name not in STATES:
+            STATES[name] = UserState(name)
+        return STATES[name]
+
+
+def find_post(pid):
+    return next((p for p in POSTS if p["post"]["id"] == pid), None)
+
+
+def find_comment(cid):
+    for cs in COMMENTS.values():
+        for c in cs:
+            if c["comment"]["id"] == cid:
+                return c
+    return None
+
+
+def sub_state(user, community_id):
+    return "Subscribed" if user and community_id in user.follows else "NotSubscribed"
+
+
+def view_post(p, user):
+    v = copy.deepcopy(p)
+    if not user:
+        return v
+    pid = v["post"]["id"]
+    vote = user.post_votes.get(pid, 0)
+    v["my_vote"] = vote
+    v["counts"]["score"] += vote
+    if vote == 1:
+        v["counts"]["upvotes"] += 1
+    if vote == -1:
+        v["counts"]["downvotes"] += 1
+    v["saved"] = pid in user.saved_posts
+    v["read"] = pid in user.read
+    v["hidden"] = pid in user.hidden
+    v["subscribed"] = sub_state(user, v["community"]["id"])
+    return v
+
+
+def view_comment(c, user):
+    v = copy.deepcopy(c)
+    if not user:
+        return v
+    cid = v["comment"]["id"]
+    vote = user.comment_votes.get(cid, 0)
+    v["my_vote"] = vote
+    v["counts"]["score"] += vote
+    v["saved"] = cid in user.saved_comments
+    return v
+
+
+def view_community(cid, user):
+    c = next(c for c in COMMUNITIES if c[0] == cid)
+    return {"community": community(cid), "subscribed": sub_state(user, cid), "blocked": False,
+            "counts": {"community_id": cid, "subscribers": 1000 + cid * 37, "posts": 8, "comments": 90}}
+
+
+def my_user(user):
+    pid = ACCOUNTS[user.name][2]
+    return {
+        "local_user_view": {
+            "local_user": {"id": pid, "person_id": pid, "show_nsfw": False},
+            "person": {"id": pid, "name": user.name, "display_name": None,
+                       "actor_id": f"https://{HOST}/u/{user.name}", "local": True,
+                       "bot_account": False, "banned": False, "deleted": False,
+                       "published": iso(500000)},
+            "counts": {"person_id": pid, "post_count": 0, "comment_count": 0},
+        },
+        "follows": [{"community": community(cid), "follower": {}} for cid in sorted(user.follows)],
+        "moderates": [], "community_blocks": [], "instance_blocks": [], "person_blocks": [],
+        "discussion_languages": [],
+    }
+
 SITE = {
     "site_view": {
         "site": {"id": 1, "name": "Mock Lemmy", "description": "Fake data for development",
@@ -297,10 +404,121 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def auth_user(self):
+        header = self.headers.get("Authorization", "")
+        if not header.startswith("Bearer "):
+            return None
+        token = header[7:]
+        if token in REVOKED or not token.startswith("token-") or token[6:] not in ACCOUNTS:
+            return "invalid"
+        return state_for(token[6:])
+
+    def read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            return json.loads(raw or b"{}")
+        except ValueError:
+            return {}
+
+    def do_POST(self):
+        self.handle_write()
+
+    def do_PUT(self):
+        self.handle_write()
+
+    def handle_write(self):
+        path = urlparse(self.path).path
+        body = self.read_body()
+
+        if path == "/api/v3/user/login":
+            name = body.get("username_or_email", "").split("@")[0].lower()
+            account = ACCOUNTS.get(name)
+            if not account or body.get("password") != account[0]:
+                return self.send_json(400, {"error": "incorrect_login"})
+            if account[1]:
+                if not body.get("totp_2fa_token"):
+                    return self.send_json(400, {"error": "missing_totp_token"})
+                if body["totp_2fa_token"] != account[1]:
+                    return self.send_json(400, {"error": "incorrect_totp_token"})
+            token = f"token-{name}"
+            REVOKED.discard(token)
+            return self.send_json(200, {"jwt": token, "registration_created": False,
+                                        "verify_email_sent": False})
+
+        user = self.auth_user()
+        if user is None or user == "invalid":
+            return self.send_json(401, {"error": "not_logged_in"})
+
+        if path == "/api/v3/user/logout":
+            REVOKED.add(self.headers["Authorization"][7:])
+            return self.send_json(200, {"success": True})
+
+        if path in ("/api/v3/post/like", "/api/v3/post/save"):
+            post = find_post(int(body.get("post_id", 0)))
+            if not post:
+                return self.send_json(404, {"error": "couldnt_find_post"})
+            pid = post["post"]["id"]
+            with LOCK:
+                if path.endswith("like"):
+                    score = int(body.get("score", 0))
+                    if score == -1 and not SITE["site_view"]["local_site"]["enable_downvotes"]:
+                        return self.send_json(400, {"error": "downvotes_are_disabled"})
+                    user.post_votes[pid] = score
+                    user.read.add(pid)
+                elif body.get("save"):
+                    user.saved_posts.add(pid)
+                else:
+                    user.saved_posts.discard(pid)
+            return self.send_json(200, {"post_view": view_post(post, user)})
+
+        if path in ("/api/v3/comment/like", "/api/v3/comment/save"):
+            comment = find_comment(int(body.get("comment_id", 0)))
+            if not comment:
+                return self.send_json(404, {"error": "couldnt_find_comment"})
+            cid = comment["comment"]["id"]
+            with LOCK:
+                if path.endswith("like"):
+                    user.comment_votes[cid] = int(body.get("score", 0))
+                elif body.get("save"):
+                    user.saved_comments.add(cid)
+                else:
+                    user.saved_comments.discard(cid)
+            return self.send_json(200, {"comment_view": view_comment(comment, user),
+                                        "recipient_ids": []})
+
+        if path == "/api/v3/community/follow":
+            cid = int(body.get("community_id", 0))
+            if not any(c[0] == cid for c in COMMUNITIES):
+                return self.send_json(404, {"error": "couldnt_find_community"})
+            with LOCK:
+                if body.get("follow"):
+                    user.follows.add(cid)
+                else:
+                    user.follows.discard(cid)
+            return self.send_json(200, {"community_view": view_community(cid, user),
+                                        "discussion_languages": []})
+
+        if path in ("/api/v3/post/mark_as_read", "/api/v3/post/hide"):
+            ids = body.get("post_ids") or ([body["post_id"]] if "post_id" in body else [])
+            flag = body.get("read") if path.endswith("read") else body.get("hide")
+            target = user.read if path.endswith("read") else user.hidden
+            with LOCK:
+                for pid in ids:
+                    (target.add if flag else target.discard)(int(pid))
+            return self.send_json(200, {"success": True})
+
+        self.send_json(404, {"error": "unknown_endpoint"})
+
     def do_GET(self):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = url.path
+        user = None
+        if path.startswith("/api/"):
+            user = self.auth_user()
+            if user == "invalid":
+                return self.send_json(401, {"error": "incorrect_login"})
 
         if path.startswith("/pictrs/image/"):
             name = path.rsplit("/", 1)[1]
@@ -316,7 +534,22 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/v3/site":
-            return self.send_json(200, SITE)
+            site = dict(SITE)
+            if user:
+                site["my_user"] = my_user(user)
+            return self.send_json(200, site)
+
+        if path == "/api/v3/community/list":
+            if q.get("type_") == "Subscribed":
+                if not user:
+                    return self.send_json(400, {"error": "not_logged_in"})
+                ids = sorted(user.follows)
+            else:
+                ids = [c[0] for c in COMMUNITIES]
+            limit = int(q.get("limit", 20))
+            page = int(q.get("page", 1))
+            ids = ids[(page - 1) * limit: page * limit]
+            return self.send_json(200, {"communities": [view_community(cid, user) for cid in ids]})
 
         if path == "/api/v3/post/list":
             posts = POSTS
@@ -325,8 +558,16 @@ class Handler(BaseHTTPRequestHandler):
             elif q.get("type_") == "Local":
                 posts = [p for p in posts if p["community"]["local"]]
             elif q.get("type_") == "Subscribed":
-                return self.send_json(400, {"error": "not_logged_in"})
-            posts = sort_posts(posts, q.get("sort", "Hot"))
+                if not user:
+                    return self.send_json(400, {"error": "not_logged_in"})
+                posts = [p for p in posts if p["community"]["id"] in user.follows]
+            if q.get("saved_only") == "true":
+                if not user:
+                    return self.send_json(400, {"error": "not_logged_in"})
+                posts = [p for p in POSTS if p["post"]["id"] in user.saved_posts]
+            if user:
+                posts = [p for p in posts if p["post"]["id"] not in user.hidden]
+            posts = [view_post(p, user) for p in sort_posts(posts, q.get("sort", "Hot"))]
             limit = int(q.get("limit", 20))
             start = int(q["page_cursor"][2:]) if q.get("page_cursor", "").startswith("Pa") else 0
             page = posts[start:start + limit]
@@ -338,9 +579,9 @@ class Handler(BaseHTTPRequestHandler):
             post = next((p for p in POSTS if p["post"]["id"] == pid), None)
             if not post:
                 return self.send_json(404, {"error": "couldnt_find_post"})
-            return self.send_json(200, {"post_view": post, "community_view": {
-                "community": post["community"], "subscribed": "NotSubscribed", "blocked": False,
-                "counts": {"subscribers": 1234}}, "moderators": [], "cross_posts": []})
+            return self.send_json(200, {"post_view": view_post(post, user),
+                                        "community_view": view_community(post["community"]["id"], user),
+                                        "moderators": [], "cross_posts": []})
 
         if path == "/api/v3/comment/list":
             max_depth = int(q.get("max_depth", 8))
@@ -357,7 +598,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = [c for c in COMMENTS[parent_c["comment"]["post_id"]]
                           if c["comment"]["path"].startswith(base + ".") or c["comment"]["path"] == base]
                 result = [c for c in result if depth_of(c["comment"]["path"]) - base_depth <= max_depth]
-                return self.send_json(200, {"comments": result})
+                return self.send_json(200, {"comments": [view_comment(c, user) for c in result]})
             pid = int(q.get("post_id", 0))
             all_comments = COMMENTS.get(pid, [])
             roots = [c for c in all_comments if depth_of(c["comment"]["path"]) == 0]
@@ -366,7 +607,7 @@ class Handler(BaseHTTPRequestHandler):
             result = [c for c in all_comments
                       if c["comment"]["path"].split(".")[1] in root_ids
                       and depth_of(c["comment"]["path"]) < max_depth]
-            return self.send_json(200, {"comments": result})
+            return self.send_json(200, {"comments": [view_comment(c, user) for c in result]})
 
         self.send_json(404, {"error": "unknown_endpoint"})
 

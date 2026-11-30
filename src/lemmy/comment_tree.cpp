@@ -102,4 +102,14 @@ std::vector<CommentRow> CommentTree::rows() const {
     return out;
 }
 
+bool CommentTree::update(const Comment& comment) {
+    auto it = index_.find(comment.id);
+    if (it == index_.end()) return false;
+    auto& stored = comments_[it->second];
+    const auto path = stored.path;
+    stored = comment;
+    stored.path = path;  // keep the tree shape the rows were built from
+    return true;
+}
+
 } // namespace lemmy

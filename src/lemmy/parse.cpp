@@ -127,6 +127,17 @@ Site site(const std::string& body) {
                             flag(child(site_view, "local_site"), "enable_downvotes");
     out.version = str(j, "version");
     out.logged_in = j.contains("my_user") && j["my_user"].is_object();
+    if (out.logged_in) {
+        const auto& my_user = j["my_user"];
+        out.me = person(child(child(my_user, "local_user_view"), "person"));
+        if (auto it = my_user.find("follows"); it != my_user.end() && it->is_array()) {
+            for (const auto& follow : *it) {
+                auto c = community(child(follow, "community"));
+                c.subscribed = SubscribedState::Subscribed;
+                out.follows.push_back(std::move(c));
+            }
+        }
+    }
     return out;
 }
 
@@ -156,6 +167,45 @@ std::vector<Comment> comment_list(const std::string& body) {
     std::vector<Comment> out;
     if (auto it = j.find("comments"); it != j.end() && it->is_array()) {
         for (const auto& view : *it) out.push_back(comment_view(view));
+    }
+    return out;
+}
+
+LoginResponse login(const std::string& body) {
+    const auto j = json::parse(body);
+    LoginResponse out;
+    out.jwt = str(j, "jwt");
+    out.registration_created = flag(j, "registration_created");
+    out.verify_email_sent = flag(j, "verify_email_sent");
+    return out;
+}
+
+Post post_response(const std::string& body) {
+    return post_view(child(json::parse(body), "post_view"));
+}
+
+Comment comment_response(const std::string& body) {
+    return comment_view(child(json::parse(body), "comment_view"));
+}
+
+namespace {
+Community community_from_view(const json& view) {
+    auto c = community(child(view, "community"));
+    c.subscribers = num(child(view, "counts"), "subscribers");
+    c.subscribed = subscribed(view);
+    return c;
+}
+} // namespace
+
+Community community_response(const std::string& body) {
+    return community_from_view(child(json::parse(body), "community_view"));
+}
+
+std::vector<Community> community_list(const std::string& body) {
+    const auto j = json::parse(body);
+    std::vector<Community> out;
+    if (auto it = j.find("communities"); it != j.end() && it->is_array()) {
+        for (const auto& view : *it) out.push_back(community_from_view(view));
     }
     return out;
 }
