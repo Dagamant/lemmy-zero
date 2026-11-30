@@ -1,0 +1,133 @@
+# Feature plan
+
+This is an inventory of [Voyager](https://github.com/aeharding/voyager)'s
+user-facing features (from its README and `src/features/*`), with a decision
+for each on whether it fits a 320×170 screen and a small keyboard.
+
+**In** = planned, with a milestone. **Later** = useful but not until the core
+is solid. **Out** = doesn't fit the hardware or the app.
+
+## Design constraints
+
+- **Screen:** 320×170. About 8–9 lines of 12–14 px text. Lists must be one or
+  two lines per item; full post bodies are a scrolling reader view.
+- **Input:** physical keyboard, no touch. Every swipe or long-press in Voyager
+  becomes a single-key shortcut (see the keymap in the README).
+- **Network:** Wi-Fi via the device's NetworkManager. All requests run off the
+  LVGL thread with timeouts and a visible loading state.
+- **Memory/CPU:** Raspberry Pi CM0 class. Prefer small page sizes (10–20
+  items), lazy loading, and text over media.
+
+## Feeds and browsing
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Subscribed / Local / All feeds | **In – M1** | `f` cycles feeds. Anonymous users get Local/All. |
+| Post sorts (Hot, Active, New, Top Day/Week/…, Controversial, Scaled) | **In – M1** | `o` opens a sort picker. |
+| Community feed | **In – M1** | Opened from a post header, search, or the subscriptions list. |
+| Infinite scrolling | **In – M1** | Auto-fetch the next page near the end of the list. |
+| Compact post layout | **In – M1** | The default and only layout: title, community, score, comment count, age. |
+| Large/card post layout with inline media | **Out** | No room; thumbnails come in M5 instead. |
+| Mark read on scroll / hide read posts | **In – M2** | Needs login. `h` hides read posts. |
+| Hide individual posts | **In – M2** | Lemmy 0.19.4+ `post/hide`. |
+| Saved posts and comments | **In – M2** | Also shown as a feed. |
+| Favourite communities | **Later – M5** | Stored locally, pinned at the top of the subscriptions list. |
+| Remember sort per community | **Later – M5** | Simple local setting. |
+| Random community | **Later** | Cheap, but low value. |
+| Crosspost display | **Later** | Show "crossposted to" line in post detail. |
+
+## Posts and comments
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Post detail (title, body, link) | **In – M1** | Body is rendered as plain text with light markdown (bold, italics, lists, links, quotes, code). |
+| Threaded comments | **In – M1** | Indented by depth (capped visually at ~4 levels), lazy-load "more replies". |
+| Comment sort (Hot, Top, New, Old, Controversial) | **In – M1** | |
+| Collapse comment threads | **In – M1** | `c` toggles. |
+| Single comment thread context view | **In – M4** | Used when opening a reply/mention from the inbox. |
+| Upvote / downvote posts and comments | **In – M2** | `u` / `d`. Respect instances with downvotes disabled. |
+| Reply to posts and comments | **In – M3** | Full-screen text editor using the hardware keyboard. |
+| Edit / delete own comments | **In – M3** | |
+| Create posts (text, link) | **In – M3** | Title, URL, body, NSFW flag. |
+| Create posts with photo upload | **Out** | No camera/file picker workflow worth it on this device. |
+| Edit / delete own posts | **In – M3** | |
+| Highlight new comments since last visit | **Later** | Needs local read-state tracking. |
+| Open links | **Later** | Show the URL and offer a QR code to open it on a phone. |
+| Images and video in posts/comments | **Out** (video) / **Later – M5** (images) | Small JPEG/PNG thumbnails only, via pict-rs `?thumbnail=`. |
+| Image gallery / zoom | **Out** | |
+| Markdown rich editor | **Out** | Plain text editor; markdown typed by hand. |
+| Share post/comment as image | **Out** | |
+| Share link | **Later** | Same QR-code approach as opening links. |
+
+## Communities and users
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Subscribe / unsubscribe | **In – M2** | |
+| Subscriptions list | **In – M2** | Alphabetical, with type-to-filter. |
+| Community sidebar / info | **In – M4** | Description, subscriber count, moderators. |
+| User profiles (posts, comments, score) | **In – M4** | |
+| Block users / communities / instances | **In – M5** | From the post/comment action menu and a settings list. |
+| User tags (local notes on users) | **Later** | |
+
+## Inbox and messaging
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Replies, mentions | **In – M4** | Combined inbox list, mark read. |
+| Private messages | **In – M4** | Conversation list and simple thread view, send replies. |
+| Unread count | **In – M4** | Badge in the title bar, polled every few minutes while the app is open. |
+| Push notifications | **Out** | No background service. |
+
+## Accounts
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Instance picker | **In – M1** | Short default list plus free-text entry. |
+| Anonymous browsing | **In – M1** | |
+| Login with username/password | **In – M2** | Includes TOTP 2FA prompt. JWT stored in the user's config directory with `0600` permissions. |
+| Multiple accounts and switcher | **In – M5** | |
+| Sign up | **Out** | Captcha and email verification; do it on a phone. |
+| Biometric lock | **Out** | No hardware. |
+
+## Search
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Search posts, comments, communities, users | **In – M5** | `/` from any list. One result type at a time. |
+| Resolve federated URLs (`resolve_object`) | **Later** | |
+| Trending communities | **Later** | Community list sorted by active. |
+
+## Settings and filtering
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Light / dark mode | **In – M1** | Template already supports this. |
+| Default feed and sort | **In – M5** | |
+| NSFW blur / hide | **In – M5** | Hide by default; text-only means "blur" is just a label. |
+| Filtered keywords and websites | **In – M5** | Client-side filtering. |
+| Show/hide votes, show user instance | **Later** | |
+| Text size | **Later** | Two sizes at most. |
+| Gestures, haptics, app icon, themes, two-column, device mode | **Out** | Touch- or platform-specific. |
+| Reddit migration | **Out** | |
+| Backup/sync settings | **Later** | Export config file. |
+
+## Moderation and reporting
+
+| Voyager feature | Decision | Notes |
+|---|---|---|
+| Report post/comment | **Later** | Simple reason text entry. |
+| Mod queue, remove, lock, pin, ban, mod log | **Out** for now | Possible later for users who moderate, but not core. |
+
+## Milestones
+
+1. **M1 – Read-only browsing.** HTTP client and JSON types, instance picker,
+   feed list, sort, post reader, threaded comments, pagination, theme.
+2. **M2 – Account & interaction.** Login (+2FA), token storage, votes, save,
+   subscribe, mark read, hide post, subscriptions list.
+3. **M3 – Writing.** Text editor screen, reply, edit/delete, create text/link
+   post.
+4. **M4 – Inbox & people.** Inbox (replies, mentions, PMs), unread badge,
+   comment context view, user profile, community sidebar.
+5. **M5 – Polish.** Search, multiple accounts, blocks, keyword filters, NSFW
+   settings, favourites, default feed/sort, image thumbnails.

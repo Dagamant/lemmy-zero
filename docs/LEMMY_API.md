@@ -1,0 +1,55 @@
+# Lemmy API notes
+
+References:
+
+- API overview: <https://join-lemmy.org/docs/contributors/04-api.html>
+- JS client docs (v0.19): <https://join-lemmy.org/lemmy-js-client-docs/v0.19>
+- OpenAPI for the next major version: <https://join-lemmy.org/api/main>
+
+## Versioning
+
+Most instances run Lemmy **0.19.x**, which serves the API at `/api/v3`. Lemmy
+1.0 moves to `/api/v4` with renamed fields in several responses. Lemmy Zero
+targets `/api/v3` first and keeps all request/response mapping inside
+`src/lemmy/` so a v4 backend can be added later. On startup the client calls
+`GET /api/v3/site` and reads `version` to decide what is supported (for
+example, `post/hide` needs 0.19.4+).
+
+## Transport and auth
+
+- HTTPS via libcurl, JSON via nlohmann/json (header-only). Both are available
+  for the CM0 sysroot (`libcurl4`, `libssl3`); they will be added to
+  `CMakeLists.txt`, `vcpkg.json` and the Debian `Depends` list in M1.
+- Since 0.19, auth is a JWT sent as `Authorization: Bearer <jwt>`. Do not use
+  the old `auth` body/query field.
+- Set a descriptive `User-Agent` (e.g. `LemmyZero/0.1`), no personal data.
+- Lemmy rate-limits per IP. Back off on HTTP 429 and never retry writes
+  automatically.
+- Every request runs on a worker thread; results are posted back to the LVGL
+  thread with `lv_async_call`.
+
+## Endpoints by milestone (v3)
+
+| Milestone | Method & path | Used for |
+|---|---|---|
+| M1 | `GET /site` | Instance info, version, logged-in user (`my_user`) |
+| M1 | `GET /post/list?type_=&sort=&page_cursor=&limit=&community_id=` | Feeds (`type_`: Subscribed, Local, All) |
+| M1 | `GET /post?id=` | Post detail |
+| M1 | `GET /comment/list?post_id=&sort=&max_depth=&parent_id=&page=&limit=` | Comment tree |
+| M1 | `GET /community?name=` | Community header |
+| M2 | `POST /user/login` | `{username_or_email, password, totp_2fa_token?}` → `{jwt}` |
+| M2 | `POST /post/like`, `POST /comment/like` | `{post_id|comment_id, score: 1|0|-1}` |
+| M2 | `PUT /post/save`, `PUT /comment/save` | `{…_id, save}` |
+| M2 | `POST /community/follow` | `{community_id, follow}` |
+| M2 | `POST /post/mark_as_read`, `POST /post/hide` | Read state, hiding |
+| M2 | `GET /community/list?type_=Subscribed` | Subscriptions list |
+| M3 | `POST /comment`, `PUT /comment`, `POST /comment/delete` | Reply, edit, delete |
+| M3 | `POST /post`, `PUT /post`, `POST /post/delete` | Create, edit, delete posts |
+| M4 | `GET /user/replies`, `GET /user/mention`, `GET /private_message/list` | Inbox |
+| M4 | `GET /user/unread_count`, `POST /user/mark_all_as_read` | Badge, mark read |
+| M4 | `POST /private_message` | Send PM |
+| M4 | `GET /user?username=` | Profile |
+| M5 | `GET /search?q=&type_=` | Search |
+| M5 | `POST /user/block`, `POST /community/block`, `POST /site/block` | Blocks |
+
+All paths are relative to `https://<instance>/api/v3`.

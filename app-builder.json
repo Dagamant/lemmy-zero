@@ -1,0 +1,30 @@
+{
+  "app_name": "Lemmy Zero",
+  "package_name": "lemmy-zero",
+  "version": "0.1.0",
+  "description": "A keyboard-driven Lemmy client for the CardputerZero",
+
+  "store": {
+    "summary": "Browse, vote and comment on Lemmy from your CardputerZero",
+    "description": "Lemmy Zero is a keyboard-first client for Lemmy, the federated link aggregator. Browse your subscribed, local and all feeds, read posts and threaded comments, vote, save, reply, check your inbox and switch between accounts on the CardputerZero's 320x170 screen.",
+    "categories": ["Lifestyle"],
+    "screenshots": [
+      "screenshot/app-simulator-dark-darwin.png",
+      "screenshot/app-simulator-light-darwin.png"
+    ],
+    "icon": "assets/images/lemmy-zero.png",
+    "license": "MIT",
+    "source_repo": "https://github.com/Dagamant/lemmy-zero",
+    "author": { "github": "Dagamant", "display_name": "Dagamant" },
+    "share_code": "LMZ0",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": true,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": false
+    }
+  }
+}
