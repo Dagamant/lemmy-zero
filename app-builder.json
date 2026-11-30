@@ -1,7 +1,7 @@
 {
   "app_name": "Lemmy Zero",
   "package_name": "lemmy-zero",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A keyboard-driven Lemmy client for the CardputerZero",
   "store": {
     "summary": "Browse, vote, post and message on Lemmy from your CardputerZero",

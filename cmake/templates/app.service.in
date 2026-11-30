@@ -1,10 +1,22 @@
 [Unit]
 Description=@APP_DISPLAY_NAME@
-After=multi-user.target
+After=multi-user.target network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/@PROJECT_NAME@
+# Run as an unprivileged, per-service user (the AppStore does not allow
+# root services). The video group gives the framebuffer / DRM display and
+# input gives the keyboard; network access needs no extra rights.
+DynamicUser=yes
+SupplementaryGroups=video input
+# Settings and saved logins live in /var/lib/@PROJECT_NAME@, which only this
+# service can write.
+StateDirectory=@PROJECT_NAME@
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/@PROJECT_NAME@
+Environment=XDG_CONFIG_HOME=/var/lib/@PROJECT_NAME@/.config
 Restart=on-failure
 RestartSec=2
 
