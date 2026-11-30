@@ -21,11 +21,14 @@ on this hardware.
   <img src="screenshot/lemmy-zero-login.png" alt="Log in" width="320">
   <img src="screenshot/lemmy-zero-composer.png" alt="New post" width="320">
   <img src="screenshot/lemmy-zero-picker.png" alt="Image picker" width="320">
+  <img src="screenshot/lemmy-zero-inbox.png" alt="Inbox" width="320">
+  <img src="screenshot/lemmy-zero-profile.png" alt="Profile" width="320">
 </p>
 
-> **Status:** M1 to M3 work in the desktop simulator against the mock server:
-> browsing, images, logging in, voting, saving, subscribing, replying, and
-> creating, editing and deleting posts and comments, including image posts.
+> **Status:** M1 to M4 work in the desktop simulator against the mock server:
+> browsing, images, logging in, voting, saving, subscribing, replying,
+> creating, editing and deleting posts and comments (including image posts),
+> the inbox and private messages, profiles and community info.
 > Browsing and the keyboard have been tried on a CardputerZero. See the
 > [feature plan](docs/FEATURES.md) for what's next.
 
@@ -36,7 +39,7 @@ on this hardware.
 | **M1 – Read-only browsing** ✅ | Pick an instance, browse Local/All feeds anonymously, sort, open a post, read threaded comments, page through results, see images. |
 | **M2 – Account & interaction** ✅ | Log in (incl. 2FA), upvote/downvote, save, subscribe/unsubscribe, subscriptions list, saved posts, mark read, hide read posts, hide a post. |
 | **M3 – Writing** ✅ | Reply to posts and comments, edit/delete your own, create text, link and image posts (pick a picture on the device, with preview). |
-| **M4 – Inbox & people** | Replies, mentions, private messages, unread badge, user profiles, community info. |
+| **M4 – Inbox & people** ✅ | Inbox (replies, mentions, private messages), unread badge, single-thread view, user profiles, community info. |
 | **M5 – Polish** | Search, multiple accounts, blocks, keyword filters, NSFW handling, favourites, settings. |
 
 The full Voyager feature inventory, with what is in, deferred, or out (and
@@ -63,15 +66,15 @@ symbol printed on it (for example `Sym+2` is `@` and `Sym+B` is `.`).
 | `u` / `d` | Upvote / downvote (again to undo) | Upvote / downvote the post or selected comment | |
 | `s` | Save / unsave | Save / unsave the post or selected comment | |
 | `Del` | Hide the post (Lemmy 0.19.4+) | | |
-| `a` | Log in, or the account menu: subscriptions, saved posts, hide read posts, log out | | |
+| `a` | Log in, or the account menu: inbox, your profile, subscriptions, saved posts, hide read posts, switch instance, log out | | |
 | `r` | | Reply to the post, or to the selected comment | |
 | `n` | New post (in a community feed it's preselected) | | |
-| `m` | Join / leave (community feed and subscriptions list) | More: reply, and edit / delete for your own post or comment | |
+| `m` | Join / leave (community feed and subscriptions list) | More: reply, edit / delete your own, the author's profile, message the author, community info | |
 | `o` | Sort posts | Sort comments | |
 | `v` | Feed: Subscribed (logged in) / Local / All | | |
-| `h` | Open the post's community | | |
+| `h` | Open the post's community; in a community feed, its info | Community info | |
 | `e` | | Collapse / expand thread | |
-| `i` | Switch instance | | |
+| `i` | Inbox when logged in, otherwise switch instance | | |
 | `g` | Back to top and refresh | Refresh comments | |
 | `t` | Light / dark theme | Light / dark theme | Light / dark theme |
 | `Fn+J` | Screenshot | Screenshot | Screenshot |
@@ -121,7 +124,31 @@ chosen picture. When you post, the picture is uploaded to your instance's
 image host (pict-rs) and becomes the post's link. Large photos can take a
 while over Wi-Fi; instances usually cap uploads at a few MB.
 
-Planned for later milestones: `/` search, inbox.
+### Inbox and people
+
+When you're logged in, an envelope with a number in the title bar shows
+unread replies, mentions and messages. It updates every three minutes while
+the app is open. Press `i` in a feed (or pick Inbox in the `a` menu) to see
+them, newest first; unread ones have a dot.
+
+In the inbox, `Enter` opens a reply or mention in its thread: the post
+with just that comment thread, the comment selected (choose "show all
+comments" at the top to see the rest). On a message it opens the
+conversation with that person, where `r` writes a new message. `r` in the
+inbox replies straight away, `u`/`d` vote on a reply or mention, `m` marks one
+read or unread, `a` marks everything read, `v` shows only replies, mentions or
+messages, `o` shows only unread ones, and `p` opens the sender's profile.
+Opening something marks it read.
+
+Profiles show the person's name, bio, post and comment counts, the
+communities they moderate, and their newest posts and comments (`v` switches
+between both, posts and comments; `Enter` opens one; `w` sends them a
+message). Open one from the `m` menu on a post or comment, or "My profile"
+in the account menu. Community info (`h` in a post or community feed) shows
+the description, member and activity counts and moderators; `m` joins or
+leaves and `Enter` opens the feed or a moderator's profile.
+
+Planned for later milestones: `/` search, blocks, multiple accounts.
 
 ## Building
 
@@ -167,7 +194,8 @@ LEMMY_ZERO_INSTANCE=http://localhost:8536 ./build/linux-x86-64/Debug/lemmy-zero
 ```
 
 It accepts the logins `demo` / `password`, and `twofa` / `password` with 2FA
-code `123456`, and keeps votes, saves, subscriptions, new posts, comments and uploaded images
+code `123456`, has a few unread replies, a mention and messages waiting for
+`demo`, and keeps votes, saves, subscriptions, new posts, comments, messages and uploaded images
 in memory.
 
 Unit tests for the API client (JSON parsing, markdown-to-text, comment tree)

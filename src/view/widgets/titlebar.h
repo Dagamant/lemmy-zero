@@ -25,10 +25,18 @@ public:
 private:
     void refresh_time();
     void refresh_device_status();
+    void refresh_unread();
+    // Gives the title whatever width the status icons leave.
+    void relayout();
+    static void unread_changed_cb(lv_observer_t* observer, lv_subject_t* subject);
     static void refresh_timer_cb(lv_timer_t* timer);
 
     viewmodel::BaseViewModel& view_model_;
     app::AssetManager& assets_;
+    lv_obj_t* title_label_{nullptr};
+    lv_obj_t* status_{nullptr};
+    lv_obj_t* unread_icon_label_{nullptr};
+    lv_obj_t* unread_count_label_{nullptr};
     lv_obj_t* time_label_{nullptr};
     lv_obj_t* wifi_label_{nullptr};
     lv_obj_t* ethernet_label_{nullptr};

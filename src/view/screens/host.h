@@ -51,6 +51,13 @@ public:
                        std::function<void(const lemmy::Error*)> done) = 0;
     virtual void logout() = 0;
 
+    // Unread inbox count shown in the title bar. refresh_unread() asks the
+    // server now (it is also polled every few minutes while logged in);
+    // adjust_unread() changes the shown count locally, e.g. after marking
+    // something read.
+    virtual void refresh_unread() = 0;
+    virtual void adjust_unread(int delta) = 0;
+
     // Shared image downloader and cache.
     virtual lemmy::ImageLoader& images() = 0;
 

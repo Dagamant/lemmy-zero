@@ -27,6 +27,19 @@ lv_subject_t* BaseViewModel::quit_requested_subject() {
     return quit_requested_subject_.native();
 }
 
+lv_subject_t* BaseViewModel::unread_subject() {
+    return unread_subject_.native();
+}
+
+int32_t BaseViewModel::unread() const {
+    return unread_subject_.value();
+}
+
+void BaseViewModel::set_unread(int32_t count) {
+    if (count < 0) count = 0;
+    if (count != unread_subject_.value()) unread_subject_.set(count);
+}
+
 void BaseViewModel::set_title(const char* title) {
     title_subject_.set(title);
 }

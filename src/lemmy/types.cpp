@@ -165,6 +165,19 @@ std::optional<int64_t> Comment::parent_id() const {
     }
 }
 
+int64_t Comment::root_id() const {
+    // "0.<root>.<...>" -> root
+    const auto first = path.find('.');
+    if (first == std::string::npos) return id;
+    const auto second = path.find('.', first + 1);
+    const auto token = path.substr(first + 1, second == std::string::npos ? std::string::npos : second - first - 1);
+    try {
+        return token.empty() ? id : std::stoll(token);
+    } catch (...) {
+        return id;
+    }
+}
+
 bool Site::version_at_least(int major, int minor, int patch) const {
     int parts[3] = {0, 0, 0};
     if (std::sscanf(version.c_str(), "%d.%d.%d", &parts[0], &parts[1], &parts[2]) < 2) return true;

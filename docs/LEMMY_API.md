@@ -47,10 +47,13 @@ example, `post/hide` needs 0.19.4+).
 | M3 | `POST /comment`, `PUT /comment`, `POST /comment/delete` | Reply, edit, delete |
 | M3 | `POST /post`, `PUT /post`, `POST /post/delete` | Create, edit, delete posts (`{name, community_id, url?, body?, nsfw}`) |
 | M3 | `POST /pictrs/image` (not under `/api/v3`) | Image upload: multipart field `images[]`, auth by `Authorization: Bearer` and `Cookie: jwt=`. Returns `{msg:"ok", files:[{file, delete_token}]}`; the image is `<instance>/pictrs/image/<file>` and is used as the post URL |
-| M4 | `GET /user/replies`, `GET /user/mention`, `GET /private_message/list` | Inbox |
-| M4 | `GET /user/unread_count`, `POST /user/mark_all_as_read` | Badge, mark read |
-| M4 | `POST /private_message` | Send PM |
-| M4 | `GET /user?username=` | Profile |
+| M4 | `GET /user/replies`, `GET /user/mention`, `GET /private_message/list` | Inbox (`?sort=New&page=&limit=&unread_only=`). The message list includes sent messages; conversations filter it by the other person |
+| M4 | `GET /user/unread_count`, `POST /user/mark_all_as_read` | Badge (`{replies, mentions, private_messages}`), mark everything read |
+| M4 | `POST /comment/mark_as_read`, `POST /user/mention/mark_as_read`, `POST /private_message/mark_as_read` | `{comment_reply_id|person_mention_id|private_message_id, read}` |
+| M4 | `GET /comment/list?parent_id=<top-level id>&max_depth=` | Single-thread view (top-level id from the comment's `path`) |
+| M4 | `POST /private_message` | Send PM `{recipient_id, content}` |
+| M4 | `GET /user?person_id=&sort=New&page=&limit=` | Profile, posts, comments, moderated communities |
+| M4 | `GET /community?id=` | Community info and moderators |
 | M5 | `GET /search?q=&type_=` | Search |
 | M5 | `POST /user/block`, `POST /community/block`, `POST /site/block` | Blocks |
 

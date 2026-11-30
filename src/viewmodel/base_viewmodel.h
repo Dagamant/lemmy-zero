@@ -24,6 +24,10 @@ public:
     lv_subject_t* title_subject();
     lv_subject_t* dark_mode_subject();
     lv_subject_t* quit_requested_subject();
+    // Unread inbox items for the logged-in user (0 when logged out).
+    lv_subject_t* unread_subject();
+    int32_t unread() const;
+    void set_unread(int32_t count);
 
     model::BaseModel& model() { return model_; }
     model::Settings& settings() { return model_.settings(); }
@@ -40,6 +44,7 @@ private:
     reactive::StringSubject<96> title_subject_;
     reactive::BoolSubject dark_mode_subject_;
     reactive::BoolSubject quit_requested_subject_;
+    reactive::IntSubject unread_subject_{0};
 };
 
 } // namespace viewmodel

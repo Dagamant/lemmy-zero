@@ -48,6 +48,12 @@ std::string friendly_error(const std::string& code) {
     if (code == "invalid_post_title") return "The title isn't allowed";
     if (code == "invalid_url") return "That link isn't valid";
     if (code == "post_title_too_long") return "The title is too long";
+    if (code == "couldnt_find_person") return "User not found";
+    if (code == "couldnt_create_private_message") return "Couldn't send the message";
+    if (code == "couldnt_update_private_message") return "Couldn't update the message";
+    if (code == "couldnt_update_comment_reply" || code == "couldnt_update_person_mention") return "Couldn't mark it read";
+    if (code == "couldnt_mark_all_as_read") return "Couldn't mark everything read";
+    if (code == "person_is_blocked" || code == "person_blocked") return "You can't message this user";
     if (code == "image_upload_disabled") return "This instance doesn't allow image uploads";
     if (code == "file_too_large" || code.find("too large") != std::string::npos) return "The image is too large";
     return code;
@@ -389,6 +395,71 @@ void Client::list_subscriptions(int page, int limit, Callback<std::vector<Commun
     impl_->get<std::vector<Community>>(impl_->api("/community/list") + "?type_=Subscribed&sort=New&page=" +
                                            std::to_string(page) + "&limit=" + std::to_string(limit),
                                        parse::community_list, std::move(cb));
+}
+
+namespace {
+std::string inbox_query(int page, int limit, bool unread_only) {
+    return "?sort=New&page=" + std::to_string(page) + "&limit=" + std::to_string(limit) +
+           "&unread_only=" + (unread_only ? "true" : "false");
+}
+} // namespace
+
+void Client::list_replies(int page, int limit, bool unread_only, Callback<std::vector<InboxItem>> cb) {
+    impl_->get<std::vector<InboxItem>>(impl_->api("/user/replies") + inbox_query(page, limit, unread_only),
+                                       parse::replies, std::move(cb));
+}
+
+void Client::list_mentions(int page, int limit, bool unread_only, Callback<std::vector<InboxItem>> cb) {
+    impl_->get<std::vector<InboxItem>>(impl_->api("/user/mention") + inbox_query(page, limit, unread_only),
+                                       parse::mentions, std::move(cb));
+}
+
+void Client::list_private_messages(int page, int limit, bool unread_only, Callback<std::vector<InboxItem>> cb) {
+    impl_->get<std::vector<InboxItem>>(impl_->api("/private_message/list") + "?page=" + std::to_string(page) +
+                                           "&limit=" + std::to_string(limit) +
+                                           "&unread_only=" + (unread_only ? "true" : "false"),
+                                       parse::private_messages, std::move(cb));
+}
+
+void Client::unread_count(Callback<UnreadCounts> cb) {
+    impl_->get<UnreadCounts>(impl_->api("/user/unread_count"), parse::unread_counts, std::move(cb));
+}
+
+void Client::mark_inbox_read(const InboxItem& item, bool read, Callback<bool> cb) {
+    switch (item.kind) {
+        case InboxKind::Reply:
+            impl_->post<bool>("/comment/mark_as_read", {{"comment_reply_id", item.id}, {"read", read}},
+                              parse_success, std::move(cb));
+            break;
+        case InboxKind::Mention:
+            impl_->post<bool>("/user/mention/mark_as_read", {{"person_mention_id", item.id}, {"read", read}},
+                              parse_success, std::move(cb));
+            break;
+        case InboxKind::Message:
+            impl_->post<bool>("/private_message/mark_as_read", {{"private_message_id", item.id}, {"read", read}},
+                              parse_success, std::move(cb));
+            break;
+    }
+}
+
+void Client::mark_all_read(Callback<bool> cb) {
+    impl_->post<bool>("/user/mark_all_as_read", nlohmann::json::object(), parse_success, std::move(cb));
+}
+
+void Client::send_private_message(int64_t recipient_id, const std::string& content, Callback<InboxItem> cb) {
+    impl_->post<InboxItem>("/private_message", {{"recipient_id", recipient_id}, {"content", content}},
+                           parse::private_message_response, std::move(cb));
+}
+
+void Client::get_person(int64_t person_id, int page, int limit, Callback<PersonDetails> cb) {
+    impl_->get<PersonDetails>(impl_->api("/user") + "?person_id=" + std::to_string(person_id) +
+                                  "&sort=New&page=" + std::to_string(page) + "&limit=" + std::to_string(limit),
+                              parse::person_details, std::move(cb));
+}
+
+void Client::get_community(int64_t community_id, Callback<CommunityDetails> cb) {
+    impl_->get<CommunityDetails>(impl_->api("/community") + "?id=" + std::to_string(community_id),
+                                 parse::community_details, std::move(cb));
 }
 
 void Client::get_post(int64_t post_id, Callback<PostDetail> cb) {

@@ -114,6 +114,48 @@ Comment comment_view(const json& view) {
     out.child_count = num(counts, "child_count");
     out.my_vote = static_cast<int>(num(view, "my_vote"));
     out.saved = flag(view, "saved");
+    out.post_name = str(child(view, "post"), "name");
+    out.community = community(child(view, "community"));
+    return out;
+}
+
+// CommentReplyView / PersonMentionView: a CommentView plus the inbox record
+// under `record_key`.
+InboxItem comment_inbox_item(const json& view, InboxKind kind, const char* record_key) {
+    const auto& record = child(view, record_key);
+    InboxItem item;
+    item.kind = kind;
+    item.id = num(record, "id");
+    item.read = flag(record, "read");
+    item.published = str(record, "published");
+    item.comment = comment_view(view);
+    item.creator = item.comment.creator;
+    item.recipient = person(child(view, "recipient"));
+    if (item.published.empty()) item.published = item.comment.published;
+    return item;
+}
+
+InboxItem message_item(const json& view) {
+    const auto& pm = child(view, "private_message");
+    InboxItem item;
+    item.kind = InboxKind::Message;
+    item.id = num(pm, "id");
+    item.read = flag(pm, "read");
+    item.published = str(pm, "published");
+    item.content = str(pm, "content");
+    item.deleted = flag(pm, "deleted");
+    item.creator = person(child(view, "creator"));
+    item.recipient = person(child(view, "recipient"));
+    return item;
+}
+
+template <typename Fn>
+std::vector<InboxItem> inbox_list(const std::string& body, const char* list_key, Fn make) {
+    const auto j = json::parse(body);
+    std::vector<InboxItem> out;
+    if (auto it = j.find(list_key); it != j.end() && it->is_array()) {
+        for (const auto& view : *it) out.push_back(make(view));
+    }
     return out;
 }
 
@@ -208,6 +250,73 @@ std::vector<Community> community_list(const std::string& body) {
     std::vector<Community> out;
     if (auto it = j.find("communities"); it != j.end() && it->is_array()) {
         for (const auto& view : *it) out.push_back(community_from_view(view));
+    }
+    return out;
+}
+
+std::vector<InboxItem> replies(const std::string& body) {
+    return inbox_list(body, "replies", [](const json& v) {
+        return comment_inbox_item(v, InboxKind::Reply, "comment_reply");
+    });
+}
+
+std::vector<InboxItem> mentions(const std::string& body) {
+    return inbox_list(body, "mentions", [](const json& v) {
+        return comment_inbox_item(v, InboxKind::Mention, "person_mention");
+    });
+}
+
+std::vector<InboxItem> private_messages(const std::string& body) {
+    return inbox_list(body, "private_messages", [](const json& v) { return message_item(v); });
+}
+
+InboxItem private_message_response(const std::string& body) {
+    return message_item(child(json::parse(body), "private_message_view"));
+}
+
+UnreadCounts unread_counts(const std::string& body) {
+    const auto j = json::parse(body);
+    UnreadCounts out;
+    out.replies = num(j, "replies");
+    out.mentions = num(j, "mentions");
+    out.messages = num(j, "private_messages");
+    return out;
+}
+
+PersonDetails person_details(const std::string& body) {
+    const auto j = json::parse(body);
+    const auto& view = child(j, "person_view");
+    const auto& p = child(view, "person");
+    PersonDetails out;
+    out.person = person(p);
+    out.bio = str(p, "bio");
+    out.published = str(p, "published");
+    out.post_count = num(child(view, "counts"), "post_count");
+    out.comment_count = num(child(view, "counts"), "comment_count");
+    if (auto it = j.find("posts"); it != j.end() && it->is_array()) {
+        for (const auto& v : *it) out.posts.push_back(post_view(v));
+    }
+    if (auto it = j.find("comments"); it != j.end() && it->is_array()) {
+        for (const auto& v : *it) out.comments.push_back(comment_view(v));
+    }
+    if (auto it = j.find("moderates"); it != j.end() && it->is_array()) {
+        for (const auto& v : *it) out.moderates.push_back(community(child(v, "community")));
+    }
+    return out;
+}
+
+CommunityDetails community_details(const std::string& body) {
+    const auto j = json::parse(body);
+    const auto& view = child(j, "community_view");
+    const auto& counts = child(view, "counts");
+    CommunityDetails out;
+    out.community = community_from_view(view);
+    out.posts = num(counts, "posts");
+    out.comments = num(counts, "comments");
+    out.users_active_month = num(counts, "users_active_month");
+    out.published = str(child(view, "community"), "published");
+    if (auto it = j.find("moderators"); it != j.end() && it->is_array()) {
+        for (const auto& v : *it) out.moderators.push_back(person(child(v, "moderator")));
     }
     return out;
 }

@@ -25,7 +25,16 @@ public:
                viewmodel::BaseViewModel& view_model,
                app::AssetManager& assets,
                lemmy::Post post,
-               actions::ApplyPost on_post_changed = nullptr);
+               actions::ApplyPost on_post_changed = nullptr,
+               std::optional<lemmy::Comment> focus = std::nullopt);
+
+    // Shows only `focus`'s thread and selects it (inbox, profiles). An
+    // "all comments" row switches to the whole post.
+    static std::unique_ptr<PostScreen> for_comment(Host& host,
+                                                   viewmodel::BaseViewModel& view_model,
+                                                   app::AssetManager& assets,
+                                                   lemmy::Post post,
+                                                   const lemmy::Comment& focus);
 
     bool handle_key(uint32_t key) override;
     std::string title() const override;
@@ -35,7 +44,7 @@ public:
 private:
     // What each list item after the header represents.
     struct Row {
-        enum class Kind { Comment, MoreReplies, LoadMore, Message } kind;
+        enum class Kind { Comment, MoreReplies, LoadMore, Message, AllComments } kind;
         int64_t comment_id{};
         lv_obj_t* header{nullptr};  // comment rows: the author/score line
     };
@@ -70,6 +79,10 @@ private:
     void edit_post();
     void delete_post();
     void rebuild_all();
+    // People and communities (M4).
+    void open_profile(const lemmy::Person& person);
+    void message_person(const lemmy::Person& person);
+    void open_community_info();
 
     lemmy::Post post_;
     actions::ApplyPost on_post_changed_;
@@ -88,6 +101,12 @@ private:
     bool loading_{false};
     std::string message_;              // loading / error text shown under the header
     unsigned generation_{0};
+    // Single-thread view: the top-level comment shown, and the comment to
+    // select once loaded.
+    std::optional<int64_t> context_root_;
+    std::optional<int64_t> focus_id_;
+    int focus_depth_{0};
+    bool focus_pending_{false};
 };
 
 } // namespace screen

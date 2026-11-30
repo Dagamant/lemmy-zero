@@ -20,6 +20,9 @@ void retire(std::unique_ptr<lemmy::Client> client) {
     std::thread([doomed = std::move(client)]() mutable { doomed.reset(); }).detach();
 }
 
+// How often the unread count is polled while logged in.
+constexpr uint32_t kUnreadPollMs = 3 * 60 * 1000;
+
 } // namespace
 
 Navigator::Navigator(viewmodel::BaseViewModel& view_model,
@@ -39,6 +42,8 @@ Navigator::Navigator(viewmodel::BaseViewModel& view_model,
 
 Navigator::~Navigator() {
     lv_async_call_cancel(flush_cb, this);
+    lv_async_call_cancel(refresh_unread_cb, this);
+    if (unread_timer_) lv_timer_delete(unread_timer_);
     // Screens first: they may reference the client.
     while (!stack_.empty()) stack_.pop_back();
     retire(std::move(pending_client_));
@@ -85,7 +90,13 @@ void Navigator::fetch_site(lemmy::Client& client,
             }
         }
         if (site) {
+            const bool was_logged_in = site_.logged_in;
             site_ = *site;
+            if (raw == client_.get() || !was_logged_in) {
+                // Refresh the badge once the connection settles (deferred so
+                // a pending client has become the current one).
+                lv_async_call(refresh_unread_cb, this);
+            }
             LOG_INFO("connected to {} (Lemmy {}){}", site_.name, site_.version,
                      site_.logged_in ? " as " + site_.me.name : "");
         }
@@ -198,6 +209,7 @@ void Navigator::logout() {
     site_.logged_in = false;
     site_.me = {};
     site_.follows.clear();
+    view_model_.set_unread(0);
     if (view_model_.settings().listing == lemmy::ListingType::Subscribed) {
         view_model_.settings().listing = lemmy::ListingType::Local;
         save_settings();
@@ -205,6 +217,40 @@ void Navigator::logout() {
     toast("Logged out", screen::ToastKind::Info);
     open_home();
     if (client_) fetch_site(*client_, nullptr);
+}
+
+void Navigator::refresh_unread() {
+    if (!unread_timer_) {
+        unread_timer_ = lv_timer_create(unread_timer_cb, kUnreadPollMs, this);
+    }
+    if (!client_ || !site_.logged_in || !client_->has_auth()) {
+        view_model_.set_unread(0);
+        return;
+    }
+    if (unread_in_flight_) return;
+    unread_in_flight_ = true;
+    lemmy::Client* raw = client_.get();
+    client_->unread_count([this, raw](lemmy::Result<lemmy::UnreadCounts> result) {
+        unread_in_flight_ = false;
+        if (raw != client_.get() || !site_.logged_in) return;
+        if (auto* counts = std::get_if<lemmy::UnreadCounts>(&result)) {
+            view_model_.set_unread(static_cast<int32_t>(counts->total()));
+        } else {
+            LOG_WARN("unread count failed: {}", std::get<lemmy::Error>(result).message);
+        }
+    });
+}
+
+void Navigator::adjust_unread(int delta) {
+    view_model_.set_unread(view_model_.unread() + delta);
+}
+
+void Navigator::refresh_unread_cb(void* user_data) {
+    static_cast<Navigator*>(user_data)->refresh_unread();
+}
+
+void Navigator::unread_timer_cb(lv_timer_t* timer) {
+    static_cast<Navigator*>(lv_timer_get_user_data(timer))->refresh_unread();
 }
 
 void Navigator::open_home() {

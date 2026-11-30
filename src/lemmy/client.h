@@ -103,6 +103,21 @@ public:
     // Uploads a local image file to the instance's pict-rs (Lemmy 0.19).
     void upload_image(const std::string& path, Callback<UploadedImage> cb);
 
+    // Inbox (M4). Newest first; page from 1.
+    void list_replies(int page, int limit, bool unread_only, Callback<std::vector<InboxItem>> cb);
+    void list_mentions(int page, int limit, bool unread_only, Callback<std::vector<InboxItem>> cb);
+    // Sent and received messages.
+    void list_private_messages(int page, int limit, bool unread_only, Callback<std::vector<InboxItem>> cb);
+    void unread_count(Callback<UnreadCounts> cb);
+    // Marks one inbox item read or unread, by its kind.
+    void mark_inbox_read(const InboxItem& item, bool read, Callback<bool> cb);
+    void mark_all_read(Callback<bool> cb);
+    void send_private_message(int64_t recipient_id, const std::string& content, Callback<InboxItem> cb);
+
+    // A person's profile with one page (from 1) of their newest posts and comments.
+    void get_person(int64_t person_id, int page, int limit, Callback<PersonDetails> cb);
+    void get_community(int64_t community_id, Callback<CommunityDetails> cb);
+
     // The logged-in user's subscriptions, one page at a time (page from 1).
     void list_subscriptions(int page, int limit, Callback<std::vector<Community>> cb);
 
