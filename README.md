@@ -47,7 +47,8 @@ The CardputerZero has no arrow keys, so outside text fields the plain letters
 `f` (up), `x` (down), `z` (left) and `c` (right) act as arrows, matching the
 arrows printed on those keys. `Fn+F/X/Z/C` also work, and so do real arrow
 keys in the desktop simulator. In text fields (the instance address, the
-login form) the letters type normally.
+login form) the letters type normally, and `Sym` plus a key types the blue
+symbol printed on it (for example `Sym+2` is `@` and `Sym+B` is `.`).
 
 | Key | Feed | Post | Image |
 |---|---|---|---|

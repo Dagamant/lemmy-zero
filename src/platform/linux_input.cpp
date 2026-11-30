@@ -47,6 +47,9 @@ struct EvdevKeypad {
     uint32_t router_key{0};
     bool router_pressed{false};
     bool shift{false};
+    // The CardputerZero's built-in tca8418c keyboard, whose Sym layer sends
+    // its own key codes (see map_cardputer_sym_key).
+    bool cardputer_keyboard{false};
 };
 #endif
 
@@ -232,6 +235,50 @@ uint32_t map_evdev_key(uint16_t code, bool shift) {
     return 0;
 }
 
+// The CardputerZero keyboard's Sym layer (the blue legends). Its driver
+// (m5stack,tca8418c, linux,keymap1 in M5Stack's device tree overlay) gives
+// every Sym+key its own key code, and for this keyboard the code stands for
+// the printed legend, not its usual US meaning: Sym+2 sends KEY_RIGHTBRACE
+// for "@", Sym+B sends KEY_HIRAGANA for ".". None of these codes come from
+// the base layer, so no Sym state needs tracking. Shift doesn't change them.
+uint32_t map_cardputer_sym_key(uint16_t code) {
+    switch (code) {
+        case KEY_LEFTBRACE: return '!';
+        case KEY_RIGHTBRACE: return '@';
+        case KEY_SEMICOLON: return '#';
+        case KEY_APOSTROPHE: return '$';
+        case KEY_GRAVE: return '%';
+        case KEY_BACKSLASH: return '^';
+        case KEY_COMMA: return '&';
+        case KEY_DOT: return '*';
+        case KEY_SLASH: return '(';
+        case KEY_MUHENKAN: return ')';
+        case KEY_KPASTERISK: return '~';
+        case KEY_NUMLOCK: return '`';
+        case KEY_SCROLLLOCK: return '_';
+        case KEY_KP7: return '-';
+        case KEY_KP8: return '+';
+        case KEY_KP9: return '=';
+        case KEY_KPMINUS: return '[';
+        case KEY_KP4: return ']';
+        case KEY_KP5: return '{';
+        case KEY_KP6: return '}';
+        case KEY_KP1: return ';';
+        case KEY_KP2: return ':';
+        case KEY_KP3: return '\'';
+        case KEY_KP0: return '"';
+        case KEY_KPDOT: return '<';
+        case KEY_ZENKAKUHANKAKU: return '>';
+        case KEY_102ND: return '\\';
+        case KEY_RO: return '|';
+        case KEY_KATAKANA: return ',';
+        case KEY_HIRAGANA: return '.';
+        case KEY_HENKAN: return '/';
+        case KEY_KATAKANAHIRAGANA: return '?';
+        default: return 0;
+    }
+}
+
 bool has_nav_keys(int fd) {
     unsigned long key_bits[(KEY_MAX / (sizeof(unsigned long) * 8)) + 1] = {};
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0) {
@@ -265,7 +312,8 @@ void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
             keypad->shift = input.value != 0;
             continue;
         }
-        const auto key = map_evdev_key(input.code, keypad->shift);
+        uint32_t key = keypad->cardputer_keyboard ? map_cardputer_sym_key(input.code) : 0;
+        if (!key) key = map_evdev_key(input.code, keypad->shift);
         if (!key || input.value == 2) {
             continue;
         }
@@ -299,6 +347,11 @@ void evdev_delete_cb(lv_event_t* event) {
 lv_indev_t* create_keypad_from_fd(int fd) {
     auto* keypad = new EvdevKeypad;
     keypad->fd = fd;
+    char name[128] = {};
+    if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0) {
+        keypad->cardputer_keyboard = std::strstr(name, "tca8418") != nullptr;
+        LV_LOG_INFO("keyboard \"%s\"%s", name, keypad->cardputer_keyboard ? " (CardputerZero Sym layer)" : "");
+    }
 
     auto* indev = lv_indev_create();
     if (!indev) {
