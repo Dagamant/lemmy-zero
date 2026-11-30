@@ -3,7 +3,8 @@
 
 Serves made-up sample data for the read-only endpoints the app uses in M1:
 /api/v3/site, /post/list, /post, /comment/list. Responses follow the
-Lemmy 0.19 JSON shapes. Accounts: log in as "demo" / "password", or
+Lemmy 0.19 JSON shapes. Comments and posts can be written, edited and
+deleted, and images uploaded to /pictrs/image. Accounts: log in as "demo" / "password", or
 "twofa" / "password" with 2FA code 123456. Votes, saves, read marks, hidden
 posts and subscriptions are kept in memory per user. Also serves generated sample images under
 /pictrs/image/ (needs Pillow), honoring pict-rs' ?format=jpg&thumbnail=N.
@@ -287,6 +288,14 @@ class UserState:
 
 
 STATES = {}
+UPLOADS = {}  # name -> (bytes, content type)
+NEXT_IDS = {"post": 2000, "comment": 9000, "upload": 1}
+
+
+def new_id(kind):
+    with LOCK:
+        NEXT_IDS[kind] += 1
+        return NEXT_IDS[kind]
 
 
 def state_for(name):
@@ -427,8 +436,31 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         self.handle_write()
 
+    def handle_upload(self, user):
+        import email.parser
+        import email.policy
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length)
+        msg = email.parser.BytesParser(policy=email.policy.default).parsebytes(
+            b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + raw)
+        for part in msg.iter_parts():
+            if part.get_param("name", header="content-disposition") == "images[]":
+                data = part.get_payload(decode=True)
+                ctype = part.get_content_type()
+                ext = {"image/png": "png", "image/webp": "webp", "image/gif": "gif"}.get(ctype, "jpeg")
+                name = f"upload{new_id('upload')}.{ext}"
+                UPLOADS[name] = (data, ctype)
+                print(f"mock-lemmy: {user.name} uploaded {name} ({len(data)} bytes)")
+                return self.send_json(201, {"msg": "ok", "files": [{"file": name, "delete_token": "tok"}]})
+        return self.send_json(400, {"msg": "no images[] field"})
+
     def handle_write(self):
         path = urlparse(self.path).path
+        if path == "/pictrs/image":
+            user = self.auth_user()
+            if user is None or user == "invalid":
+                return self.send_json(401, {"msg": "not_logged_in"})
+            return self.handle_upload(user)
         body = self.read_body()
 
         if path == "/api/v3/user/login":
@@ -487,6 +519,99 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"comment_view": view_comment(comment, user),
                                         "recipient_ids": []})
 
+        if path == "/api/v3/comment" and self.command == "POST":
+            post = find_post(int(body.get("post_id", 0)))
+            if not post:
+                return self.send_json(404, {"error": "couldnt_find_post"})
+            if post["post"]["locked"]:
+                return self.send_json(400, {"error": "locked"})
+            pid = post["post"]["id"]
+            cid = new_id("comment")
+            parent_path = "0"
+            if body.get("parent_id"):
+                parent = find_comment(int(body["parent_id"]))
+                if not parent:
+                    return self.send_json(404, {"error": "couldnt_find_comment"})
+                parent_path = parent["comment"]["path"]
+                parent["counts"]["child_count"] += 1
+            me = my_user(user)["local_user_view"]["person"]
+            c = {
+                "comment": {"id": cid, "creator_id": me["id"], "post_id": pid, "content": body.get("content", ""),
+                            "removed": False, "published": iso(0), "deleted": False,
+                            "ap_id": f"https://{HOST}/comment/{cid}", "local": True,
+                            "path": f"{parent_path}.{cid}", "distinguished": False, "language_id": 0},
+                "creator": me, "post": {}, "community": {},
+                "counts": {"comment_id": cid, "score": 1, "upvotes": 1, "downvotes": 0,
+                           "published": iso(0), "child_count": 0},
+                "creator_banned_from_community": False, "banned_from_community": False,
+                "creator_is_moderator": False, "creator_is_admin": False,
+                "subscribed": "NotSubscribed", "saved": False, "creator_blocked": False,
+            }
+            with LOCK:
+                COMMENTS.setdefault(pid, []).append(c)
+                post["counts"]["comments"] += 1
+                user.comment_votes[cid] = 0
+            return self.send_json(200, {"comment_view": view_comment(c, user), "recipient_ids": []})
+
+        if path in ("/api/v3/comment", "/api/v3/comment/delete"):
+            comment = find_comment(int(body.get("comment_id", 0)))
+            if not comment:
+                return self.send_json(404, {"error": "couldnt_find_comment"})
+            if comment["creator"]["id"] != ACCOUNTS[user.name][2]:
+                return self.send_json(400, {"error": "no_comment_edit_allowed"})
+            if path.endswith("delete"):
+                comment["comment"]["deleted"] = bool(body.get("deleted"))
+            else:
+                comment["comment"]["content"] = body.get("content", "")
+                comment["comment"]["updated"] = iso(0)
+            return self.send_json(200, {"comment_view": view_comment(comment, user), "recipient_ids": []})
+
+        if path == "/api/v3/post" and self.command == "POST":
+            cid = int(body.get("community_id", 0))
+            if not any(c[0] == cid for c in COMMUNITIES):
+                return self.send_json(404, {"error": "couldnt_find_community"})
+            if not body.get("name", "").strip():
+                return self.send_json(400, {"error": "invalid_post_title"})
+            pid = new_id("post")
+            me = my_user(user)["local_user_view"]["person"]
+            url = body.get("url")
+            p = {
+                "post": {"id": pid, "name": body["name"], "url": url, "body": body.get("body"),
+                         "thumbnail_url": url if url and "/pictrs/image/" in url else None,
+                         "creator_id": me["id"], "community_id": cid, "removed": False, "locked": False,
+                         "published": iso(0), "deleted": False, "nsfw": bool(body.get("nsfw")),
+                         "ap_id": f"https://{HOST}/post/{pid}", "local": True, "language_id": 0,
+                         "featured_community": False, "featured_local": False},
+                "creator": me, "community": community(cid),
+                "creator_banned_from_community": False, "banned_from_community": False,
+                "creator_is_moderator": False, "creator_is_admin": False,
+                "counts": {"post_id": pid, "comments": 0, "score": 1, "upvotes": 1, "downvotes": 0,
+                           "published": iso(0), "newest_comment_time": iso(0)},
+                "subscribed": "NotSubscribed", "saved": False, "read": False, "hidden": False,
+                "creator_blocked": False, "unread_comments": 0,
+            }
+            with LOCK:
+                POSTS.insert(1, p)
+            return self.send_json(200, {"post_view": view_post(p, user)})
+
+        if path in ("/api/v3/post", "/api/v3/post/delete"):
+            post = find_post(int(body.get("post_id", 0)))
+            if not post:
+                return self.send_json(404, {"error": "couldnt_find_post"})
+            if post["creator"]["id"] != ACCOUNTS[user.name][2]:
+                return self.send_json(400, {"error": "no_post_edit_allowed"})
+            if path.endswith("delete"):
+                post["post"]["deleted"] = bool(body.get("deleted"))
+                if post["post"]["deleted"]:
+                    POSTS.remove(post)
+            else:
+                for key in ("name", "url", "body", "nsfw"):
+                    if key in body:
+                        post["post"][key] = body[key]
+                if post["post"].get("url") and "/pictrs/image/" in post["post"]["url"]:
+                    post["post"]["thumbnail_url"] = post["post"]["url"]
+            return self.send_json(200, {"post_view": view_post(post, user)})
+
         if path == "/api/v3/community/follow":
             cid = int(body.get("community_id", 0))
             if not any(c[0] == cid for c in COMMUNITIES):
@@ -522,6 +647,23 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/pictrs/image/"):
             name = path.rsplit("/", 1)[1]
+            if name in UPLOADS:
+                data, ctype = UPLOADS[name]
+                size = int(q["thumbnail"]) if q.get("thumbnail", "").isdigit() else None
+                if size or q.get("format"):
+                    from PIL import Image
+                    img = Image.open(io.BytesIO(data))
+                    if size:
+                        img.thumbnail((size, size))
+                    out = io.BytesIO()
+                    img.convert("RGB").save(out, "JPEG", quality=85)
+                    data, ctype = out.getvalue(), "image/jpeg"
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if name not in IMAGES:
                 return self.send_json(404, {"error": "not_found"})
             size = int(q["thumbnail"]) if q.get("thumbnail", "").isdigit() else None

@@ -129,6 +129,20 @@ struct LoginResponse {
     bool verify_email_sent{};
 };
 
+// Fields for creating or editing a post. Empty url/body are left out.
+struct PostDraft {
+    int64_t community_id{};
+    std::string name;
+    std::string url;
+    std::string body;
+    bool nsfw{};
+};
+
+struct UploadedImage {
+    std::string url;          // where the image is served
+    std::string delete_token;
+};
+
 // What a feed shows. `community_id` overrides `type`.
 struct PostQuery {
     ListingType type{ListingType::All};

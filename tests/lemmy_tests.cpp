@@ -252,6 +252,20 @@ void test_images() {
     CHECK_EQ(lemmy::image::sized_url("https://i.imgur.com/x.jpg", 96), std::string("https://i.imgur.com/x.jpg"));
 }
 
+void test_upload_parsing() {
+    const auto up = lemmy::parse::upload(R"({"msg":"ok","files":[{"file":"abc.jpeg","delete_token":"t1"}]})",
+                                         "https://lemmy.example/");
+    CHECK_EQ(up.url, std::string("https://lemmy.example/pictrs/image/abc.jpeg"));
+    CHECK_EQ(up.delete_token, std::string("t1"));
+    bool threw = false;
+    try {
+        lemmy::parse::upload(R"({"msg":"too_large","files":[]})", "https://lemmy.example");
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
 void test_account_parsing() {
     const auto site = lemmy::parse::site(R"({"version":"0.19.3","site_view":{"site":{"name":"S"},
         "local_site":{"enable_downvotes":false}},
@@ -333,6 +347,7 @@ int main() {
     test_sort_names();
     test_images();
     test_account_parsing();
+    test_upload_parsing();
     test_comment_tree_update();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;

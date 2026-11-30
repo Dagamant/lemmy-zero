@@ -93,8 +93,12 @@ Response perform(const Request& request) {
         const std::string auth = "Authorization: Bearer " + request.bearer_token;
         headers = curl_slist_append(headers, auth.c_str());
     }
-    if (request.method != Method::Get) {
+    if (request.method != Method::Get && !request.file) {
         headers = curl_slist_append(headers, "Content-Type: application/json");
+    }
+    if (!request.cookie.empty()) {
+        const std::string cookie = "Cookie: " + request.cookie;
+        headers = curl_slist_append(headers, cookie.c_str());
     }
     Sink sink{&response.body, request.max_bytes};
 
@@ -104,7 +108,16 @@ Response perform(const Request& request) {
     } else if (request.method == Method::Put) {
         curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
     }
-    if (request.method != Method::Get) {
+    curl_mime* mime = nullptr;
+    if (request.file) {
+        mime = curl_mime_init(curl);
+        curl_mimepart* part = curl_mime_addpart(mime);
+        curl_mime_name(part, request.file->field.c_str());
+        curl_mime_filename(part, request.file->filename.c_str());
+        curl_mime_type(part, request.file->content_type.c_str());
+        curl_mime_data(part, request.file->data.data(), request.file->data.size());
+        curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
+    } else if (request.method != Method::Get) {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, request.json_body.c_str());
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(request.json_body.size()));
     }
@@ -114,7 +127,7 @@ Response perform(const Request& request) {
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSeconds);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, kTimeoutSeconds);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, request.timeout_seconds > 0 ? request.timeout_seconds : kTimeoutSeconds);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error_buffer);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
@@ -137,6 +150,7 @@ Response perform(const Request& request) {
 
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
+    if (mime) curl_mime_free(mime);
     return response;
 }
 

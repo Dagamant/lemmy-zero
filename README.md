@@ -19,11 +19,14 @@ on this hardware.
   <img src="screenshot/lemmy-zero-instance.png" alt="Instance picker" width="320">
   <img src="screenshot/lemmy-zero-votes.png" alt="Votes and saved posts" width="320">
   <img src="screenshot/lemmy-zero-login.png" alt="Log in" width="320">
+  <img src="screenshot/lemmy-zero-composer.png" alt="New post" width="320">
+  <img src="screenshot/lemmy-zero-picker.png" alt="Image picker" width="320">
 </p>
 
-> **Status:** M1 (read-only browsing) works in the desktop simulator: pick an
-> instance, browse Local/All or a community, change sort, read posts and
-> threaded comments. It has not been run on a real CardputerZero yet. See the
+> **Status:** M1 to M3 work in the desktop simulator against the mock server:
+> browsing, images, logging in, voting, saving, subscribing, replying, and
+> creating, editing and deleting posts and comments, including image posts.
+> Browsing and the keyboard have been tried on a CardputerZero. See the
 > [feature plan](docs/FEATURES.md) for what's next.
 
 ## Feature plan at a glance
@@ -32,7 +35,7 @@ on this hardware.
 |---|---|
 | **M1 – Read-only browsing** ✅ | Pick an instance, browse Local/All feeds anonymously, sort, open a post, read threaded comments, page through results, see images. |
 | **M2 – Account & interaction** ✅ | Log in (incl. 2FA), upvote/downvote, save, subscribe/unsubscribe, subscriptions list, saved posts, mark read, hide read posts, hide a post. |
-| **M3 – Writing** | Reply to posts and comments, edit/delete your own, create text and link posts. |
+| **M3 – Writing** ✅ | Reply to posts and comments, edit/delete your own, create text, link and image posts (pick a picture on the device, with preview). |
 | **M4 – Inbox & people** | Replies, mentions, private messages, unread badge, user profiles, community info. |
 | **M5 – Polish** | Search, multiple accounts, blocks, keyword filters, NSFW handling, favourites, settings. |
 
@@ -61,7 +64,9 @@ symbol printed on it (for example `Sym+2` is `@` and `Sym+B` is `.`).
 | `s` | Save / unsave | Save / unsave the post or selected comment | |
 | `Del` | Hide the post (Lemmy 0.19.4+) | | |
 | `a` | Log in, or the account menu: subscriptions, saved posts, hide read posts, log out | | |
-| `m` | Join / leave (community feed and subscriptions list) | | |
+| `r` | | Reply to the post, or to the selected comment | |
+| `n` | New post (in a community feed it's preselected) | | |
+| `m` | Join / leave (community feed and subscriptions list) | More: reply, and edit / delete for your own post or comment | |
 | `o` | Sort posts | Sort comments | |
 | `v` | Feed: Subscribed (logged in) / Local / All | | |
 | `h` | Open the post's community | | |
@@ -94,7 +99,29 @@ your instance and is never stored. Lemmy Zero keeps the login token in
 Opening a post marks it read, and "Hide read posts" in the account menu skips
 posts you've already read.
 
-Planned for later milestones: `r` reply, `n` new post, `/` search, inbox.
+### Writing
+
+`r` in a post replies to the post, or to the selected comment. The reply
+editor is a full-screen text box: type normally (`Enter` adds a new line),
+then press `Tab` to move to **Send** and `Enter` to send. `Esc` asks before
+throwing a draft away. `m` on your own post or comment offers edit and
+delete (delete asks first).
+
+`n` in a feed starts a new post. `Tab` (or `Up`/`Down` at the edge of a
+field) moves between Community, Title, Link, Image, Body, NSFW and the
+**Post** button; `Enter` picks the community, opens the image picker, flips
+NSFW, or posts. Markdown in the body is typed by hand.
+
+To post a picture, press `Enter` on **Image**. The picker opens in
+the last folder you used, else `~/Pictures`, else your home folder, and lists
+folders and JPEG, PNG, WebP and GIF files, with a preview of the selected one.
+`f`/`x` move, `Enter` (or `c`) opens a folder or chooses the image, `z` or `Backspace`
+goes up a folder, and `Esc` cancels. `Del` on the Image row removes the
+chosen picture. When you post, the picture is uploaded to your instance's
+image host (pict-rs) and becomes the post's link. Large photos can take a
+while over Wi-Fi; instances usually cap uploads at a few MB.
+
+Planned for later milestones: `/` search, inbox.
 
 ## Building
 
@@ -140,7 +167,8 @@ LEMMY_ZERO_INSTANCE=http://localhost:8536 ./build/linux-x86-64/Debug/lemmy-zero
 ```
 
 It accepts the logins `demo` / `password`, and `twofa` / `password` with 2FA
-code `123456`, and keeps votes, saves and subscriptions in memory.
+code `123456`, and keeps votes, saves, subscriptions, new posts, comments and uploaded images
+in memory.
 
 Unit tests for the API client (JSON parsing, markdown-to-text, comment tree)
 build with the desktop preset:

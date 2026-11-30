@@ -8,6 +8,8 @@
 #include "image.h"
 #include "image_box.h"
 #include "image_screen.h"
+#include "post_composer_screen.h"
+#include "text_composer_screen.h"
 #include "text.h"
 
 #include <algorithm>
@@ -87,10 +89,10 @@ std::vector<view::widgets::HelpRow> PostScreen::help_rows() const {
         {"f x  Space b", "Move, page down / up"},
         {"Enter / c", "Open image, collapse, more replies"},
         {"u  d", "Upvote / downvote"},
-        {"s", "Save post or comment"},
+        {"s  r", "Save / reply"},
+        {"m", "More: reply, edit, delete"},
         {"e", "Collapse / expand thread"},
-        {"p", "View image full screen"},
-        {"o", "Sort comments"},
+        {"p  o", "View image / sort comments"},
         {"g  t", "Refresh / light-dark"},
         {"Esc / z", "Back"},
     };
@@ -107,7 +109,7 @@ void PostScreen::build_content(lv_obj_t* content) {
         if (index <= 0 || index - 1 >= static_cast<int>(rows_.size())) return;
         if (rows_[static_cast<size_t>(index - 1)].kind == Row::Kind::LoadMore) load_comment_page();
     });
-    set_footer("f/x move  u/d vote  s save  e collapse  z back  ? keys");
+    set_footer("f/x move  u/d vote  r reply  m more  z back  ? keys");
     build_header();
     list_->select(0);
     reload_comments();
@@ -236,6 +238,160 @@ void PostScreen::save_selected() {
         actions::toggle_save_comment(host(), *comment,
                                      guarded([this](const lemmy::Comment& c) { apply_comment(c); }));
     }
+}
+
+const lemmy::Comment* PostScreen::selected_comment() const {
+    const int index = list_->selected() - 1;
+    if (index < 0 || index >= static_cast<int>(rows_.size())) return nullptr;
+    const auto& row = rows_[static_cast<size_t>(index)];
+    if (row.kind != Row::Kind::Comment) return nullptr;
+    return tree_.find(row.comment_id);
+}
+
+void PostScreen::reply_to_selected() {
+    if (!actions::require_login(host(), "reply")) return;
+    if (post_.locked) {
+        host().toast("This post is locked", ToastKind::Warning);
+        return;
+    }
+    const auto* parent = selected_comment();
+    if (list_->selected() != 0 && !parent) return;
+
+    TextComposerScreen::Options options;
+    std::optional<int64_t> parent_id;
+    if (parent) {
+        parent_id = parent->id;
+        options.title = "Reply to " + parent->creator.handle();
+        options.context = lemmy::text::single_line(comment_body(*parent));
+    } else {
+        options.title = "Comment on post";
+        options.context = lemmy::text::single_line(lemmy::text::markdown_to_plain(post_.name));
+    }
+    options.placeholder = "Write your reply (Markdown)";
+    // The composer sits on top of this screen, so `this` outlives it.
+    options.submit = [this, parent_id](const std::string& text, TextComposerScreen::Done done) {
+        auto* client = host().client();
+        if (!client) return;
+        client->create_comment(post_.id, parent_id, text,
+                               guarded([this, done](lemmy::Result<lemmy::Comment> result) {
+            if (auto* error = std::get_if<lemmy::Error>(&result)) {
+                done(error);
+                return;
+            }
+            const auto comment = std::get<lemmy::Comment>(result);
+            tree_.add({comment});
+            post_.comments += 1;
+            refresh_title();
+            if (stats_label_) lv_label_set_text(stats_label_, post_stats().c_str());
+            if (on_post_changed_) on_post_changed_(post_);
+            message_.clear();
+            rebuild_rows(comment.id);
+            host().toast("Comment posted", ToastKind::Success);
+            done(nullptr);
+        }));
+    };
+    host().push(std::make_unique<TextComposerScreen>(host(), view_model(), assets(), std::move(options)));
+}
+
+void PostScreen::edit_comment(const lemmy::Comment& comment) {
+    TextComposerScreen::Options options;
+    options.title = "Edit comment";
+    options.initial_text = comment.content;
+    options.action = "Save";
+    const int64_t id = comment.id;
+    options.submit = [this, id](const std::string& text, TextComposerScreen::Done done) {
+        host().client()->edit_comment(id, text, guarded([this, done](lemmy::Result<lemmy::Comment> result) {
+            if (auto* error = std::get_if<lemmy::Error>(&result)) {
+                done(error);
+                return;
+            }
+            const auto updated = std::get<lemmy::Comment>(result);
+            tree_.update(updated);
+            rebuild_rows(updated.id);
+            host().toast("Comment updated", ToastKind::Success);
+            done(nullptr);
+        }));
+    };
+    host().push(std::make_unique<TextComposerScreen>(host(), view_model(), assets(), std::move(options)));
+}
+
+void PostScreen::delete_comment(const lemmy::Comment& comment) {
+    const int64_t id = comment.id;
+    picker_.open("Delete this comment?", {"Cancel", "Delete"}, 0, [this, id](int choice) {
+        if (choice != 1 || !host().client()) return;
+        host().client()->delete_comment(id, true, guarded([this](lemmy::Result<lemmy::Comment> result) {
+            if (auto* error = std::get_if<lemmy::Error>(&result)) {
+                host().toast("Couldn't delete: " + error->message, ToastKind::Error);
+                return;
+            }
+            const auto updated = std::get<lemmy::Comment>(result);
+            tree_.update(updated);
+            rebuild_rows(updated.id);
+            host().toast("Comment deleted", ToastKind::Success);
+        }));
+    });
+}
+
+void PostScreen::edit_post() {
+    host().push(PostComposerScreen::edit(host(), view_model(), assets(), post_,
+                                         guarded([this](const lemmy::Post& post) {
+                                             apply_post(post);
+                                             rebuild_all();
+                                         })));
+}
+
+void PostScreen::delete_post() {
+    picker_.open("Delete this post?", {"Cancel", "Delete"}, 0, [this](int choice) {
+        if (choice != 1 || !host().client()) return;
+        host().client()->delete_post(post_.id, true, guarded([this](lemmy::Result<lemmy::Post> result) {
+            if (auto* error = std::get_if<lemmy::Error>(&result)) {
+                host().toast("Couldn't delete: " + error->message, ToastKind::Error);
+                return;
+            }
+            auto post = std::get<lemmy::Post>(result);
+            post.deleted = true;
+            apply_post(post);
+            host().toast("Post deleted", ToastKind::Success);
+            host().pop();
+        }));
+    });
+}
+
+void PostScreen::rebuild_all() {
+    const auto keep = selected_comment() ? std::optional<int64_t>(selected_comment()->id) : std::nullopt;
+    list_->clear();
+    rows_.clear();
+    image_box_ = nullptr;
+    image_requested_ = false;
+    stats_label_ = nullptr;
+    build_header();
+    rebuild_rows(keep);
+}
+
+void PostScreen::open_actions_menu() {
+    if (!actions::require_login(host(), "reply or edit")) return;
+    const auto me = host().site().me.id;
+    const auto* comment = selected_comment();
+    const bool on_post = list_->selected() == 0;
+    if (!on_post && !comment) return;
+    const bool own = on_post ? post_.creator.id == me : comment->creator.id == me;
+    const bool deleted = on_post ? post_.deleted : comment->deleted;
+
+    std::vector<std::string> options = {"Reply"};
+    if (own && !deleted) {
+        options.push_back(on_post ? "Edit post" : "Edit comment");
+        options.push_back(on_post ? "Delete post" : "Delete comment");
+    }
+    const auto snapshot = comment ? std::optional<lemmy::Comment>(*comment) : std::nullopt;
+    picker_.open(on_post ? "Post" : "Comment", options, 0, [this, on_post, snapshot](int choice) {
+        if (choice == 0) {
+            reply_to_selected();
+        } else if (choice == 1) {
+            on_post ? edit_post() : edit_comment(*snapshot);
+        } else if (choice == 2) {
+            on_post ? delete_post() : delete_comment(*snapshot);
+        }
+    });
 }
 
 void PostScreen::reload_comments() {
@@ -497,6 +653,12 @@ bool PostScreen::handle_key(uint32_t key) {
             return true;
         case 'o':
             pick_sort();
+            return true;
+        case 'r':
+            reply_to_selected();
+            return true;
+        case 'm':
+            open_actions_menu();
             return true;
         case 'p':
             if (image_box_) {

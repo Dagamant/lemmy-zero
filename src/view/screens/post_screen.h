@@ -61,6 +61,15 @@ private:
     void apply_post(const lemmy::Post& post);
     void apply_comment(const lemmy::Comment& comment);
     std::string post_stats() const;
+    // Writing (M3).
+    const lemmy::Comment* selected_comment() const;
+    void reply_to_selected();
+    void open_actions_menu();
+    void edit_comment(const lemmy::Comment& comment);
+    void delete_comment(const lemmy::Comment& comment);
+    void edit_post();
+    void delete_post();
+    void rebuild_all();
 
     lemmy::Post post_;
     actions::ApplyPost on_post_changed_;

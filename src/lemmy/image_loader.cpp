@@ -4,6 +4,9 @@
 
 #include "image_loader.h"
 
+#include <fstream>
+#include <sstream>
+
 #include "http.h"
 
 namespace lemmy {
@@ -81,8 +84,24 @@ void ImageLoader::run() {
 
         BitmapPtr bitmap;
         std::string error;
-        auto response = http::get(job.url, "image/jpeg,image/png,image/*;q=0.8", kMaxImageBytes, &cancel_);
-        if (!response.transport_error.empty()) {
+        http::Response response;
+        if (job.url.rfind("file://", 0) == 0) {
+            // Local files (the image picker's preview).
+            std::ifstream in(job.url.substr(7), std::ios::binary);
+            if (in) {
+                std::ostringstream data;
+                data << in.rdbuf();
+                response.body = data.str();
+                response.status = response.body.size() <= kMaxImageBytes ? 200 : 413;
+            } else {
+                response.transport_error = "Can't open file";
+            }
+        } else {
+            response = http::get(job.url, "image/jpeg,image/png,image/*;q=0.8", kMaxImageBytes, &cancel_);
+        }
+        if (response.status == 413) {
+            error = "Too large to preview";
+        } else if (!response.transport_error.empty()) {
             error = response.transport_error;
         } else if (response.status < 200 || response.status >= 300) {
             error = "HTTP " + std::to_string(response.status);
