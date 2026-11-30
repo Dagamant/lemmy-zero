@@ -12,7 +12,9 @@
 #include "logger.h"
 #include "linux_input.h"
 #include "screenshot_service.h"
-#include "screen_manager.h"
+#include "navigator.h"
+#include "styles.h"
+#include "ui_dispatcher.h"
 #include "base_viewmodel.h"
 #include "theme.h"
 #include "toast.h"
@@ -60,15 +62,7 @@ void quit_requested_observer(lv_observer_t* observer, lv_subject_t* subject) {
     }
 }
 
-struct DarkModePersistence {
-    std::string config_path;
-    bool last_dark_mode;
-};
-
 std::string writable_config_path() {
-#if USE_DESKTOP
-    return APP_CONFIG_FILE;
-#else
     if (const char* xdg_config_home = std::getenv("XDG_CONFIG_HOME")) {
         const std::filesystem::path root(xdg_config_home);
         if (!root.empty() && root.is_absolute()) {
@@ -82,11 +76,25 @@ std::string writable_config_path() {
         }
     }
     return APP_CONFIG_FILE;
-#endif
 }
 
-void persist_dark_mode_observer(lv_observer_t* observer, lv_subject_t* subject) {
-    auto* persistence = static_cast<DarkModePersistence*>(lv_observer_get_user_data(observer));
+struct SettingsPersistence {
+    std::string config_path;
+    viewmodel::BaseViewModel* view_model;
+    bool last_dark_mode;
+
+    void save() const {
+        std::string error;
+        if (save_application_config(config_path, view_model->settings(), error)) {
+            LOG_INFO("saved config: {}", config_path);
+        } else {
+            LOG_WARN("failed to save config {}: {}", config_path, error);
+        }
+    }
+};
+
+void dark_mode_observer(lv_observer_t* observer, lv_subject_t* subject) {
+    auto* persistence = static_cast<SettingsPersistence*>(lv_observer_get_user_data(observer));
     if (!persistence) {
         return;
     }
@@ -95,19 +103,22 @@ void persist_dark_mode_observer(lv_observer_t* observer, lv_subject_t* subject) 
         return;
     }
     persistence->last_dark_mode = dark_mode;
-
-    ApplicationConfig config;
-    config.dark_mode = dark_mode;
-    std::string error;
-    if (save_application_config(persistence->config_path, config, error)) {
-        LOG_INFO("saved config: {} (dark_mode={})",
-                 persistence->config_path,
-                 config.dark_mode ? "yes" : "no");
-    } else {
-        LOG_WARN("failed to save config {}: {}", persistence->config_path, error);
-    }
+    view::Styles::get().apply_palette(dark_mode);
+    persistence->save();
 }
 
+view::widgets::ToastTone toast_tone(screen::ToastKind kind) {
+    switch (kind) {
+        case screen::ToastKind::Success: return view::widgets::ToastTone::Success;
+        case screen::ToastKind::Warning: return view::widgets::ToastTone::Warning;
+        case screen::ToastKind::Error: return view::widgets::ToastTone::Error;
+        case screen::ToastKind::Info: break;
+    }
+    return view::widgets::ToastTone::Default;
+}
+
+// Global keys (screenshot, help, Esc/exit), then everything else goes to the
+// top screen through the navigator.
 class ShortcutController {
 public:
     ShortcutController(viewmodel::BaseViewModel& view_model, AssetManager& assets)
@@ -125,7 +136,25 @@ public:
         platform::clear_global_key_listener(global_key_listener, this);
     }
 
+    void set_navigator(Navigator* navigator) { navigator_ = navigator; }
+
+    void toast(const std::string& message, screen::ToastKind kind) {
+        toast_->show(message, toast_tone(kind), kind == screen::ToastKind::Error ? 4000 : 0);
+    }
+
 private:
+    void toggle_help() {
+        toast_->hide();
+        if (help_popup_->visible()) {
+            help_popup_->hide();
+            return;
+        }
+        auto* screen = navigator_ ? navigator_->top() : nullptr;
+        if (screen) {
+            help_popup_->show(screen->help_badge(), screen->help_rows());
+        }
+    }
+
     bool handle_key(uint32_t key, bool long_pressed) {
         if (key == platform::kKeyPrintScreen) {
             if (!long_pressed) {
@@ -150,63 +179,66 @@ private:
         }
 
         if (key == platform::kKeyHelp) {
-            if (!long_pressed) {
-                toast_->hide();
-                if (help_popup_->visible()) {
-                    help_popup_->hide();
-                }
-                else {
-                    help_popup_->show(view_model_.current_page());
-                }
-            }
+            if (!long_pressed) toggle_help();
             return true;
         }
 
         if (help_popup_->visible()) {
-            if (key == LV_KEY_ESC && !long_pressed) {
+            if ((key == LV_KEY_ESC || key == '?') && !long_pressed) {
                 help_popup_->hide();
             }
             return true;
         }
 
-        const bool is_escape = key == LV_KEY_ESC;
-        const bool is_home_exit_key =
-            key == '4' &&
-            ((!long_pressed && view_model_.current_page() == model::AppPage::Apple) ||
-             (long_pressed && exit_key_pressed_ == key));
-        if (!is_escape && !is_home_exit_key) {
-            return false;
+        if (key == LV_KEY_ESC) {
+            if (long_pressed) {
+                if (exit_key_pressed_ == key && exit_armed_) {
+                    toast_->hide();
+                    view_model_.request_quit();
+                }
+                return true;
+            }
+            exit_key_pressed_ = key;
+            exit_armed_ = false;
+            // Screens get Esc first (to close a picker), then it means back.
+            if (navigator_ && navigator_->handle_key(key)) {
+                return true;
+            }
+            if (navigator_ && navigator_->depth() > 1) {
+                navigator_->pop();
+                return true;
+            }
+            exit_armed_ = true;
+            toast_->show_persistent_highlighted("Hold ",
+                                                "ESC",
+                                                " to exit",
+                                                view::widgets::ToastTone::Warning);
+            return true;
         }
 
-        if (long_pressed) {
-            if (exit_key_pressed_ == key && exit_armed_) {
-                toast_->hide();
-                view_model_.request_quit();
-            }
+        if (long_pressed || !navigator_) {
+            return false;
         }
-        else {
-            exit_key_pressed_ = key;
-            exit_armed_ = view_model_.current_page() == model::AppPage::Apple;
-            if (exit_armed_) {
-                toast_->show_persistent_highlighted("Hold ",
-                                                    "ESC",
-                                                    " to exit",
-                                                    view::widgets::ToastTone::Warning);
-            }
+        if (navigator_->handle_key(key)) {
+            return true;
         }
-        return true;
+        if (key == '?') {
+            toggle_help();
+            return true;
+        }
+        if (key == LV_KEY_LEFT && navigator_->depth() > 1) {
+            navigator_->pop();
+            return true;
+        }
+        return false;
     }
 
     void handle_release(uint32_t key) {
         if (key != exit_key_pressed_) {
             return;
         }
-
         if (exit_armed_) {
             toast_->hide();
-        } else if (key == LV_KEY_ESC &&
-                   view_model_.current_page() == model::AppPage::Butter) {
-            view_model_.show_apple_page();
         }
         exit_key_pressed_ = 0;
         exit_armed_ = false;
@@ -230,6 +262,7 @@ private:
     viewmodel::BaseViewModel& view_model_;
     std::unique_ptr<view::widgets::Toast> toast_;
     std::unique_ptr<view::widgets::HelpPopup> help_popup_;
+    Navigator* navigator_{nullptr};
     uint32_t exit_key_pressed_{0};
     bool exit_armed_{false};
 };
@@ -289,15 +322,19 @@ int Application::run() {
         }
     }
 
-    ApplicationConfig config;
     std::string config_error;
-    if (load_application_config(loaded_config_path, config, config_error)) {
-        view_model.set_dark_mode(config.dark_mode);
-        LOG_INFO("loaded config: {} (dark_mode={})",
+    if (load_application_config(loaded_config_path, view_model.settings(), config_error)) {
+        view_model.set_dark_mode(view_model.settings().dark_mode);
+        LOG_INFO("loaded config: {} (instance={})",
                  loaded_config_path,
-                 config.dark_mode ? "yes" : "no");
+                 view_model.settings().instance_url.empty() ? "<none>"
+                                                            : view_model.settings().instance_url);
     } else {
         LOG_WARN("failed to load config {}: {}; using defaults", loaded_config_path, config_error);
+    }
+    // LEMMY_ZERO_INSTANCE overrides the saved instance (handy for testing).
+    if (const char* instance = std::getenv("LEMMY_ZERO_INSTANCE")) {
+        view_model.settings().instance_url = instance;
     }
 
 #if USE_DESKTOP
@@ -320,14 +357,25 @@ int Application::run() {
     simulator_frame.bind_dark_mode(view_model.dark_mode_subject());
 #endif
 
-    ScreenManager screen_manager(view_model, assets);
-    screen_manager.start();
-    ShortcutController shortcuts(view_model, assets);
+    view::Styles::get().init(assets, view_model.is_dark_mode());
 
-    DarkModePersistence dark_mode_persistence{user_config_path, view_model.is_dark_mode()};
-    auto* dark_mode_observer = lv_subject_add_observer(view_model.dark_mode_subject(),
-                                                        persist_dark_mode_observer,
-                                                        &dark_mode_persistence);
+    SettingsPersistence persistence{user_config_path, &view_model, view_model.is_dark_mode()};
+    auto* theme_observer = lv_subject_add_observer(view_model.dark_mode_subject(),
+                                                   dark_mode_observer,
+                                                   &persistence);
+
+    UiDispatcher dispatcher;
+    ShortcutController shortcuts(view_model, assets);
+    Navigator navigator(
+        view_model,
+        assets,
+        dispatcher,
+        [&shortcuts](const std::string& message, screen::ToastKind kind) {
+            shortcuts.toast(message, kind);
+        },
+        [&persistence] { persistence.save(); });
+    shortcuts.set_navigator(&navigator);
+    navigator.start();
 
     bool running = true;
     auto* quit_observer = lv_subject_add_observer(view_model.quit_requested_subject(),
@@ -348,9 +396,10 @@ int Application::run() {
     if (quit_observer) {
         lv_observer_remove(quit_observer);
     }
-    if (dark_mode_observer) {
-        lv_observer_remove(dark_mode_observer);
+    if (theme_observer) {
+        lv_observer_remove(theme_observer);
     }
+    shortcuts.set_navigator(nullptr);
 
     return 0;
 }

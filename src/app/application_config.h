@@ -6,19 +6,29 @@
 
 #pragma once
 
+#include "base_model.h"
+
 #include <string>
 
 namespace app {
 
-struct ApplicationConfig {
-    bool dark_mode = false;
-};
-
+// INI-style config:
+//
+//   [application]
+//   dark_mode=yes
+//
+//   [lemmy]
+//   instance=https://lemmy.world
+//   feed=All
+//   sort=Hot
+//   comment_sort=Hot
+//
+// Unknown keys are ignored on load. Invalid values keep their defaults.
 bool load_application_config(const std::string& path,
-                             ApplicationConfig& config,
+                             model::Settings& settings,
                              std::string& error);
 bool save_application_config(const std::string& path,
-                             const ApplicationConfig& config,
+                             const model::Settings& settings,
                              std::string& error);
 
 } // namespace app

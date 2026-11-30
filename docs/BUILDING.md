@@ -165,7 +165,9 @@ sudo apt install -y \
   libfmt-dev \
   libsdl2-dev \
   libfreetype-dev \
-  zlib1g-dev
+  zlib1g-dev \
+  libcurl4-openssl-dev \
+  fonts-noto-cjk
 ```
 
 > [!NOTE]
@@ -215,7 +217,8 @@ brew install \
   sdl2 \
   freetype \
   dpkg \
-  zlib
+  zlib \
+  curl
 ```
 
 Configure for Apple Silicon:

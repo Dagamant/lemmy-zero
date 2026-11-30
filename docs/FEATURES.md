@@ -121,8 +121,9 @@ is solid. **Out** = doesn't fit the hardware or the app.
 
 ## Milestones
 
-1. **M1 – Read-only browsing.** HTTP client and JSON types, instance picker,
-   feed list, sort, post reader, threaded comments, pagination, theme.
+1. **M1 – Read-only browsing.** ✅ Done (desktop simulator): HTTP client and
+   JSON types, instance picker, feed list, sort, post reader, threaded
+   comments, pagination, theme.
 2. **M2 – Account & interaction.** Login (+2FA), token storage, votes, save,
    subscribe, mark read, hide post, subscriptions list.
 3. **M3 – Writing.** Text editor screen, reply, edit/delete, create text/link

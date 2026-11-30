@@ -46,6 +46,7 @@ struct EvdevKeypad {
     bool router_event_pending{false};
     uint32_t router_key{0};
     bool router_pressed{false};
+    bool shift{false};
 };
 #endif
 
@@ -183,35 +184,52 @@ void key_event_cb(lv_event_t* event) {
 }
 
 #if !USE_DESKTOP
-uint32_t map_evdev_key(uint16_t code) {
+// Maps evdev key codes to LVGL keys / ASCII. The CardputerZero keyboard driver
+// reports Fn combinations (Fn+F/X/Z/C = arrows, Fn+L/M = page up/down, ...)
+// as the corresponding standard key codes, so they are handled here too.
+uint32_t map_evdev_key(uint16_t code, bool shift) {
     switch (code) {
-        case KEY_ESC:
-            return LV_KEY_ESC;
-        case KEY_LEFT:
-            return LV_KEY_LEFT;
-        case KEY_RIGHT:
-            return LV_KEY_RIGHT;
-        case KEY_Z:
-            return 'z';
-        case KEY_C:
-            return 'c';
-        case KEY_4:
-            return '4';
-        case KEY_5:
-            return '5';
-        case KEY_6:
-            return '6';
-        case KEY_7:
-            return '7';
-        case KEY_8:
-            return '8';
-        case KEY_SYSRQ:
-            return kKeyPrintScreen;
-        case KEY_HELP:
-            return kKeyHelp;
-        default:
-            return 0;
+        case KEY_ESC: return LV_KEY_ESC;
+        case KEY_LEFT: return LV_KEY_LEFT;
+        case KEY_RIGHT: return LV_KEY_RIGHT;
+        case KEY_UP: return LV_KEY_UP;
+        case KEY_DOWN: return LV_KEY_DOWN;
+        case KEY_ENTER:
+        case KEY_KPENTER: return LV_KEY_ENTER;
+        case KEY_BACKSPACE: return LV_KEY_BACKSPACE;
+        case KEY_DELETE: return LV_KEY_DEL;
+        case KEY_TAB: return shift ? LV_KEY_PREV : LV_KEY_NEXT;
+        case KEY_PAGEDOWN: return LV_KEY_NEXT;
+        case KEY_PAGEUP: return LV_KEY_PREV;
+        case KEY_HOME: return LV_KEY_HOME;
+        case KEY_END: return LV_KEY_END;
+        case KEY_SPACE: return ' ';
+        case KEY_SYSRQ: return kKeyPrintScreen;
+        case KEY_HELP: return kKeyHelp;
+        default: break;
     }
+
+    static const struct { uint16_t code; char plain; char shifted; } kChars[] = {
+        {KEY_1, '1', '!'}, {KEY_2, '2', '@'}, {KEY_3, '3', '#'}, {KEY_4, '4', '$'},
+        {KEY_5, '5', '%'}, {KEY_6, '6', '^'}, {KEY_7, '7', '&'}, {KEY_8, '8', '*'},
+        {KEY_9, '9', '('}, {KEY_0, '0', ')'}, {KEY_MINUS, '-', '_'}, {KEY_EQUAL, '=', '+'},
+        {KEY_LEFTBRACE, '[', '{'}, {KEY_RIGHTBRACE, ']', '}'}, {KEY_BACKSLASH, '\\', '|'},
+        {KEY_SEMICOLON, ';', ':'}, {KEY_APOSTROPHE, '\'', '"'}, {KEY_GRAVE, '`', '~'},
+        {KEY_COMMA, ',', '<'}, {KEY_DOT, '.', '>'}, {KEY_SLASH, '/', '?'},
+        {KEY_Q, 'q', 'Q'}, {KEY_W, 'w', 'W'}, {KEY_E, 'e', 'E'}, {KEY_R, 'r', 'R'},
+        {KEY_T, 't', 'T'}, {KEY_Y, 'y', 'Y'}, {KEY_U, 'u', 'U'}, {KEY_I, 'i', 'I'},
+        {KEY_O, 'o', 'O'}, {KEY_P, 'p', 'P'}, {KEY_A, 'a', 'A'}, {KEY_S, 's', 'S'},
+        {KEY_D, 'd', 'D'}, {KEY_F, 'f', 'F'}, {KEY_G, 'g', 'G'}, {KEY_H, 'h', 'H'},
+        {KEY_J, 'j', 'J'}, {KEY_K, 'k', 'K'}, {KEY_L, 'l', 'L'}, {KEY_Z, 'z', 'Z'},
+        {KEY_X, 'x', 'X'}, {KEY_C, 'c', 'C'}, {KEY_V, 'v', 'V'}, {KEY_B, 'b', 'B'},
+        {KEY_N, 'n', 'N'}, {KEY_M, 'm', 'M'},
+    };
+    for (const auto& entry : kChars) {
+        if (entry.code == code) {
+            return static_cast<uint8_t>(shift ? entry.shifted : entry.plain);
+        }
+    }
+    return 0;
 }
 
 bool has_nav_keys(int fd) {
@@ -225,9 +243,8 @@ bool has_nav_keys(int fd) {
         return (key_bits[code / bits_per_word] & (1UL << (code % bits_per_word))) != 0;
     };
 
-    return has_key(KEY_ESC) || has_key(KEY_LEFT) || has_key(KEY_RIGHT) || has_key(KEY_Z) ||
-           has_key(KEY_C) || has_key(KEY_4) || has_key(KEY_5) || has_key(KEY_6) ||
-           has_key(KEY_7) || has_key(KEY_8) || has_key(KEY_SYSRQ) || has_key(KEY_HELP);
+    return has_key(KEY_ESC) || has_key(KEY_ENTER) || has_key(KEY_A) || has_key(KEY_LEFT) ||
+           has_key(KEY_RIGHT) || has_key(KEY_SYSRQ) || has_key(KEY_HELP);
 }
 
 void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
@@ -244,7 +261,11 @@ void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
             continue;
         }
 
-        const auto key = map_evdev_key(input.code);
+        if (input.code == KEY_LEFTSHIFT || input.code == KEY_RIGHTSHIFT) {
+            keypad->shift = input.value != 0;
+            continue;
+        }
+        const auto key = map_evdev_key(input.code, keypad->shift);
         if (!key || input.value == 2) {
             continue;
         }

@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""A tiny fake Lemmy v3 API for developing Lemmy Zero without a real instance.
+
+Serves made-up sample data for the read-only endpoints the app uses in M1:
+/api/v3/site, /post/list, /post, /comment/list. Responses follow the
+Lemmy 0.19 JSON shapes.
+
+    python3 tools/mock_lemmy_server.py --port 8536
+    LEMMY_ZERO_INSTANCE=http://localhost:8536 ./build/linux-x86-64/Debug/lemmy-zero
+"""
+
+import argparse
+import datetime as dt
+import json
+import random
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+HOST = "mock.lemmy"
+NOW = dt.datetime.now(dt.timezone.utc)
+
+COMMUNITIES = [
+    (1, "cardputer", "Cardputer", True),
+    (2, "technology", "Technology", True),
+    (3, "selfhosted", "Self-hosted", False),
+    (4, "linux", "Linux", False),
+    (5, "retrocomputing", "Retro Computing", True),
+    (6, "photography", "Photography", False),
+]
+USERS = ["ada", "grace", "linus_t", "kat", "ozzy", "mira", "theo", "quinn", "rae", "sol"]
+
+TITLES = [
+    "My Cardputer Zero arrived today, first impressions",
+    "What's the smallest keyboard you can actually type on all day?",
+    "Running a Lemmy client on a 320x170 screen: what features matter most?",
+    "Self-hosting on a Raspberry Pi Zero 2 W: a year later",
+    "PSA: back up your config files before upgrading",
+    "Show off your desk setup (small device edition)",
+    "Which terminal font is most readable at 11 px?",
+    "I built a case for my handheld out of an old tin",
+    "Federation explained in under 300 words",
+    "Is there a good offline RSS reader for tiny Linux devices?",
+    "Weekly thread: what are you working on?",
+    "Restored a 1984 portable computer, here's the process",
+    "Battery life tips for always-on handhelds",
+    "TIL you can navigate most TUIs with just hjkl",
+    "Low light photo with a phone vs. a 20 year old compact camera",
+    "Why I moved my notes to plain text files",
+]
+
+BODIES = [
+    "",
+    "Short body with **bold**, *italics* and a [link](https://example.com/info).",
+    "Some thoughts:\n\n* Keyboard feels better than expected\n* Screen is sharp but small\n* Battery lasts most of a day\n\n> Overall I'm impressed.\n\nWhat would you like me to test?",
+    "## Setup\n\nI used `docker compose` and a USB SSD.\n\n```\nservices:\n  app:\n    image: example/app\n```\n\nHappy to answer questions.",
+]
+
+COMMENT_TEXTS = [
+    "Great write-up, thanks for sharing!",
+    "I had the same issue. Updating the firmware fixed it for me.",
+    "Counterpoint: smaller screens force you to focus on what matters.",
+    "This is the kind of post I come here for.",
+    "Do you have a link to the case files? I'd love to print one.",
+    "Agreed. Also worth checking the power supply, cheap ones cause weird resets.",
+    "Long comment incoming. I've been running a similar setup for a while and there "
+    "are a few things I'd do differently. First, put the database on its own disk, "
+    "because SD cards wear out faster than you'd think under constant writes. Second, "
+    "keep a written list of every service and port you expose, it makes upgrades much "
+    "less stressful. Third, automate backups and actually test a restore at least once. "
+    "Finally, don't be afraid to tear it all down and rebuild from your notes; it's the "
+    "best way to find out whether those notes are any good.",
+    "lol",
+    "Which model is this?",
+    "> Battery lasts most of a day\n\nThat's better than I expected for that size.",
+]
+
+
+def iso(minutes_ago):
+    return (NOW - dt.timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def person(i):
+    name = USERS[i % len(USERS)]
+    local = i % 3 != 0
+    host = HOST if local else "other.example"
+    return {
+        "id": 100 + i % len(USERS), "name": name, "display_name": None, "banned": False,
+        "published": iso(100000), "actor_id": f"https://{host}/u/{name}", "local": local,
+        "deleted": False, "bot_account": name == "sol", "instance_id": 1 if local else 2,
+    }
+
+
+def community(cid):
+    c = next(c for c in COMMUNITIES if c[0] == cid)
+    host = HOST if c[3] else "lemmy.example"
+    return {
+        "id": c[0], "name": c[1], "title": c[2], "description": f"All about {c[2].lower()}.",
+        "removed": False, "published": iso(200000), "nsfw": False,
+        "actor_id": f"https://{host}/c/{c[1]}", "local": c[3], "hidden": False,
+        "posting_restricted_to_mods": False, "instance_id": 1 if c[3] else 3,
+        "visibility": "Public",
+    }
+
+
+def build_posts():
+    rng = random.Random(7)
+    posts = []
+    for i in range(48):
+        cid = COMMUNITIES[i % len(COMMUNITIES)][0]
+        title = TITLES[i % len(TITLES)] + ("" if i < len(TITLES) else f" (part {i // len(TITLES) + 1})")
+        score = rng.randint(-5, 2500)
+        posts.append({
+            "post": {
+                "id": 1000 + i, "name": title,
+                "url": f"https://example.com/articles/{i}" if i % 3 == 0 else None,
+                "body": BODIES[i % len(BODIES)] or None,
+                "creator_id": 100 + i % len(USERS), "community_id": cid, "removed": False,
+                "locked": i == 4, "published": iso(15 + i * 47), "deleted": False,
+                "nsfw": False, "ap_id": f"https://{HOST}/post/{1000 + i}", "local": True,
+                "language_id": 0, "featured_community": False, "featured_local": i == 0,
+            },
+            "creator": person(i), "community": community(cid),
+            "creator_banned_from_community": False, "banned_from_community": False,
+            "creator_is_moderator": False, "creator_is_admin": False,
+            "counts": {"post_id": 1000 + i, "comments": 0, "score": score,
+                       "upvotes": score + 10, "downvotes": 10, "published": iso(15 + i * 47),
+                       "newest_comment_time": iso(5)},
+            "subscribed": "NotSubscribed", "saved": False, "read": False, "hidden": False,
+            "creator_blocked": False, "unread_comments": 0,
+        })
+    return posts
+
+
+def build_comments(posts):
+    rng = random.Random(11)
+    comments = {}
+    next_id = 5000
+
+    def add(post_id, parent_path, depth, n_children):
+        nonlocal next_id
+        made = []
+        for _ in range(n_children):
+            cid = next_id
+            next_id += 1
+            path = f"{parent_path}.{cid}"
+            c = {
+                "comment": {
+                    "id": cid, "creator_id": 0, "post_id": post_id,
+                    "content": COMMENT_TEXTS[rng.randrange(len(COMMENT_TEXTS))],
+                    "removed": False, "published": iso(rng.randint(1, 600)),
+                    "deleted": rng.random() < 0.04, "ap_id": f"https://{HOST}/comment/{cid}",
+                    "local": True, "path": path, "distinguished": False, "language_id": 0,
+                },
+                "creator": person(rng.randrange(30)), "post": {}, "community": {},
+                "counts": {"comment_id": cid, "score": rng.randint(-3, 300), "upvotes": 1,
+                           "downvotes": 0, "published": iso(10), "child_count": 0},
+                "creator_banned_from_community": False, "banned_from_community": False,
+                "creator_is_moderator": False, "creator_is_admin": False,
+                "subscribed": "NotSubscribed", "saved": False, "creator_blocked": False,
+            }
+            if c["comment"]["deleted"]:
+                c["comment"]["content"] = ""
+            comments.setdefault(post_id, []).append(c)
+            children = add(post_id, path, depth + 1,
+                           rng.choice([0, 0, 1, 1, 2]) if depth < 9 else 0)
+            c["counts"]["child_count"] = len(children) + sum(
+                ch["counts"]["child_count"] for ch in children)
+            made.append(c)
+        return made
+
+    for p in posts:
+        pid = p["post"]["id"]
+        top = 0 if pid % 7 == 3 else rng.randint(2, 9)
+        if pid == 1000:
+            top = 60  # enough for a second page of comments
+        roots = add(pid, "0", 0, top)
+        p["counts"]["comments"] = len(comments.get(pid, []))
+    return comments
+
+
+POSTS = build_posts()
+COMMENTS = build_comments(POSTS)
+
+SITE = {
+    "site_view": {
+        "site": {"id": 1, "name": "Mock Lemmy", "description": "Fake data for development",
+                 "published": iso(300000), "actor_id": f"https://{HOST}/", "instance_id": 1},
+        "local_site": {"id": 1, "site_id": 1, "enable_downvotes": True},
+        "counts": {"site_id": 1, "users": 10, "posts": len(POSTS), "comments": 0,
+                   "communities": len(COMMUNITIES)},
+    },
+    "admins": [], "version": "0.19.5", "all_languages": [], "discussion_languages": [],
+    "taglines": [], "custom_emojis": [], "blocked_urls": [],
+}
+
+
+def sort_posts(posts, sort):
+    if sort == "New":
+        return sorted(posts, key=lambda p: p["post"]["published"], reverse=True)
+    if sort == "Old":
+        return sorted(posts, key=lambda p: p["post"]["published"])
+    if sort.startswith("Top") or sort == "Controversial":
+        return sorted(posts, key=lambda p: p["counts"]["score"], reverse=True)
+    if sort == "MostComments":
+        return sorted(posts, key=lambda p: p["counts"]["comments"], reverse=True)
+    return posts  # Hot/Active/Scaled: generation order
+
+
+def depth_of(path):
+    return path.count(".") - 1
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send_json(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        path = url.path
+
+        if path == "/api/v3/site":
+            return self.send_json(200, SITE)
+
+        if path == "/api/v3/post/list":
+            posts = POSTS
+            if "community_id" in q:
+                posts = [p for p in posts if p["community"]["id"] == int(q["community_id"])]
+            elif q.get("type_") == "Local":
+                posts = [p for p in posts if p["community"]["local"]]
+            elif q.get("type_") == "Subscribed":
+                return self.send_json(400, {"error": "not_logged_in"})
+            posts = sort_posts(posts, q.get("sort", "Hot"))
+            limit = int(q.get("limit", 20))
+            start = int(q["page_cursor"][2:]) if q.get("page_cursor", "").startswith("Pa") else 0
+            page = posts[start:start + limit]
+            next_page = f"Pa{start + limit}" if start + limit < len(posts) else None
+            return self.send_json(200, {"posts": page, "next_page": next_page})
+
+        if path == "/api/v3/post":
+            pid = int(q.get("id", 0))
+            post = next((p for p in POSTS if p["post"]["id"] == pid), None)
+            if not post:
+                return self.send_json(404, {"error": "couldnt_find_post"})
+            return self.send_json(200, {"post_view": post, "community_view": {
+                "community": post["community"], "subscribed": "NotSubscribed", "blocked": False,
+                "counts": {"subscribers": 1234}}, "moderators": [], "cross_posts": []})
+
+        if path == "/api/v3/comment/list":
+            max_depth = int(q.get("max_depth", 8))
+            limit = int(q.get("limit", 50))
+            page = int(q.get("page", 1))
+            if "parent_id" in q:
+                parent = int(q["parent_id"])
+                everything = [c for cs in COMMENTS.values() for c in cs]
+                parent_c = next((c for c in everything if c["comment"]["id"] == parent), None)
+                if not parent_c:
+                    return self.send_json(404, {"error": "couldnt_find_comment"})
+                base = parent_c["comment"]["path"]
+                base_depth = depth_of(base)
+                result = [c for c in COMMENTS[parent_c["comment"]["post_id"]]
+                          if c["comment"]["path"].startswith(base + ".") or c["comment"]["path"] == base]
+                result = [c for c in result if depth_of(c["comment"]["path"]) - base_depth <= max_depth]
+                return self.send_json(200, {"comments": result})
+            pid = int(q.get("post_id", 0))
+            all_comments = COMMENTS.get(pid, [])
+            roots = [c for c in all_comments if depth_of(c["comment"]["path"]) == 0]
+            page_roots = roots[(page - 1) * limit: page * limit]
+            root_ids = {str(c["comment"]["id"]) for c in page_roots}
+            result = [c for c in all_comments
+                      if c["comment"]["path"].split(".")[1] in root_ids
+                      and depth_of(c["comment"]["path"]) < max_depth]
+            return self.send_json(200, {"comments": result})
+
+        self.send_json(404, {"error": "unknown_endpoint"})
+
+    def log_message(self, fmt, *args):
+        print("mock-lemmy:", fmt % args)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=8536)
+    args = parser.parse_args()
+    print(f"Mock Lemmy on http://localhost:{args.port} ({len(POSTS)} posts)")
+    ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

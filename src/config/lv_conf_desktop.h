@@ -31,7 +31,8 @@
 /* Memory size */
 #define LV_MEM_SIZE                        (16U * 1024U * 1024U)
 
-#define LV_DRAW_THREAD_STACK_SIZE          (32U * 1024U)
+// 64 KB like the device build: FreeType's CFF renderer (Noto Sans CJK) needs it.
+#define LV_DRAW_THREAD_STACK_SIZE          (64U * 1024U)
 
 #define LV_USE_FLOAT                       1
 
@@ -179,7 +180,7 @@
    PERFORMANCE MONITOR
  *====================*/
 
-#define LV_USE_PERF_MONITOR                1
+#define LV_USE_PERF_MONITOR                0
 #define LV_USE_SYSMON                      1
 
 /*====================

@@ -12,33 +12,16 @@ const char* BaseModel::app_title() const {
     return "Lemmy Zero";
 }
 
-const char* BaseModel::greeting() const {
-    return "Hello World";
-}
-
 bool BaseModel::dark_mode() const {
-    return dark_mode_;
+    return settings_.dark_mode;
 }
 
 void BaseModel::set_dark_mode(bool enabled) {
-    dark_mode_ = enabled;
+    settings_.dark_mode = enabled;
 }
 
 void BaseModel::toggle_dark_mode() {
-    dark_mode_ = !dark_mode_;
-}
-
-AppPage BaseModel::current_page() const {
-    return current_page_;
-}
-
-
-void BaseModel::set_current_page(AppPage page) {
-    current_page_ = page;
-}
-
-void BaseModel::toggle_page() {
-    current_page_ = current_page_ == AppPage::Apple ? AppPage::Butter : AppPage::Apple;
+    settings_.dark_mode = !settings_.dark_mode;
 }
 
 } // namespace model

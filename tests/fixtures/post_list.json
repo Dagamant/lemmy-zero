@@ -1,0 +1,14 @@
+{"posts":[
+ {"post":{"id":101,"name":"Hello &amp; welcome","url":"https://www.example.com/article","body":"Some **bold** text","creator_id":7,"community_id":3,"removed":false,"locked":false,"published":"2026-11-30T08:00:00.000000Z","deleted":false,"nsfw":false,"thumbnail_url":"https://lemmy.example/pictrs/image/abc.jpg","ap_id":"https://lemmy.example/post/101","local":true,"language_id":0,"featured_community":true,"featured_local":false},
+  "creator":{"id":7,"name":"alice","display_name":"Alice","banned":false,"published":"2023-01-01T00:00:00Z","actor_id":"https://other.example/u/alice","local":false,"deleted":false,"bot_account":false,"instance_id":2},
+  "community":{"id":3,"name":"technology","title":"Technology","removed":false,"published":"2023-01-01T00:00:00Z","nsfw":false,"actor_id":"https://lemmy.example/c/technology","local":true,"hidden":false,"posting_restricted_to_mods":false,"instance_id":1,"visibility":"Public"},
+  "creator_banned_from_community":false,"banned_from_community":false,"creator_is_moderator":false,"creator_is_admin":false,
+  "counts":{"post_id":101,"comments":42,"score":1234,"upvotes":1300,"downvotes":66,"published":"2026-11-30T08:00:00Z","newest_comment_time":"2026-11-30T09:00:00Z"},
+  "subscribed":"Subscribed","saved":true,"read":false,"hidden":false,"creator_blocked":false,"my_vote":1,"unread_comments":42},
+ {"post":{"id":102,"name":"Text only post","body":null,"creator_id":8,"community_id":4,"removed":false,"locked":true,"published":"2026-11-29T10:00:00Z","deleted":false,"nsfw":true,"ap_id":"https://lemmy.example/post/102","local":true,"language_id":0,"featured_community":false,"featured_local":false},
+  "creator":{"id":8,"name":"bob","banned":false,"published":"2023-01-01T00:00:00Z","actor_id":"https://lemmy.example/u/bob","local":true,"deleted":false,"bot_account":true,"instance_id":1},
+  "community":{"id":4,"name":"asklemmy","title":"Ask Lemmy","removed":false,"published":"2023-01-01T00:00:00Z","nsfw":false,"actor_id":"https://lemmy.ml/c/asklemmy","local":false,"hidden":false,"posting_restricted_to_mods":false,"instance_id":3,"visibility":"Public"},
+  "creator_banned_from_community":false,"banned_from_community":false,"creator_is_moderator":false,"creator_is_admin":false,
+  "counts":{"post_id":102,"comments":0,"score":-3,"upvotes":1,"downvotes":4,"published":"2026-11-29T10:00:00Z","newest_comment_time":"2026-11-29T10:00:00Z"},
+  "subscribed":"NotSubscribed","saved":false,"read":true,"hidden":false,"creator_blocked":false,"unread_comments":0}
+],"next_page":"Pa102"}

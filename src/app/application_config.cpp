@@ -10,7 +10,6 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
-#include <vector>
 
 namespace app {
 namespace {
@@ -19,7 +18,6 @@ std::string trim(std::string value) {
     const auto is_not_space = [](unsigned char character) {
         return !std::isspace(character);
     };
-
     value.erase(value.begin(), std::find_if(value.begin(), value.end(), is_not_space));
     value.erase(std::find_if(value.rbegin(), value.rend(), is_not_space).base(), value.end());
     return value;
@@ -45,22 +43,10 @@ bool parse_bool(const std::string& value, bool& result) {
     return false;
 }
 
-bool is_section(const std::string& line, const std::string& expected) {
-    const auto normalized = trim(line);
-    return normalized.size() >= 2 && normalized.front() == '[' && normalized.back() == ']' &&
-           lowercase(trim(normalized.substr(1, normalized.size() - 2))) == expected;
-}
-
-bool is_key(const std::string& line, const std::string& expected) {
-    const auto separator = line.find('=');
-    return separator != std::string::npos &&
-           lowercase(trim(line.substr(0, separator))) == expected;
-}
-
 } // namespace
 
 bool load_application_config(const std::string& path,
-                             ApplicationConfig& config,
+                             model::Settings& settings,
                              std::string& error) {
     error.clear();
     std::ifstream input(path);
@@ -71,41 +57,42 @@ bool load_application_config(const std::string& path,
 
     std::string section;
     std::string line;
-    std::size_t line_number = 0;
     while (std::getline(input, line)) {
-        ++line_number;
         line = trim(line);
         if (line.empty() || line.front() == '#' || line.front() == ';') {
             continue;
         }
-
         if (line.front() == '[' && line.back() == ']') {
             section = lowercase(trim(line.substr(1, line.size() - 2)));
             continue;
         }
-
         const auto separator = line.find('=');
         if (separator == std::string::npos) {
             continue;
         }
-
         const auto key = lowercase(trim(line.substr(0, separator)));
+        const auto value = trim(line.substr(separator + 1));
+
         if (section == "application" && key == "dark_mode") {
-            if (!parse_bool(line.substr(separator + 1), config.dark_mode)) {
-                error = "invalid dark_mode value at line " + std::to_string(line_number);
-                return false;
-            }
+            parse_bool(value, settings.dark_mode);
+        } else if (section == "lemmy" && key == "instance") {
+            settings.instance_url = value;
+        } else if (section == "lemmy" && key == "feed") {
+            settings.listing = lemmy::listing_type_from_string(value).value_or(settings.listing);
+        } else if (section == "lemmy" && key == "sort") {
+            settings.post_sort = lemmy::post_sort_from_string(value).value_or(settings.post_sort);
+        } else if (section == "lemmy" && key == "comment_sort") {
+            settings.comment_sort =
+                lemmy::comment_sort_from_string(value).value_or(settings.comment_sort);
         }
     }
-
     return true;
 }
 
 bool save_application_config(const std::string& path,
-                             const ApplicationConfig& config,
+                             const model::Settings& settings,
                              std::string& error) {
     error.clear();
-
     const std::filesystem::path config_path(path);
     const auto parent = config_path.parent_path();
     if (!parent.empty()) {
@@ -117,65 +104,22 @@ bool save_application_config(const std::string& path,
         }
     }
 
-    std::vector<std::string> lines;
-    std::ifstream input(path);
-    std::string line;
-    while (std::getline(input, line)) {
-        lines.push_back(line);
-    }
-
-    std::vector<std::string> updated;
-    bool in_application_section = false;
-    bool found_application_section = false;
-    bool wrote_dark_mode = false;
-    const std::string dark_mode_line = config.dark_mode ? "dark_mode=yes" : "dark_mode=no";
-
-    for (const auto& current_line : lines) {
-        const auto normalized = trim(current_line);
-        const bool section_header = normalized.size() >= 2 && normalized.front() == '[' &&
-                                    normalized.back() == ']';
-        if (section_header) {
-            if (in_application_section && !wrote_dark_mode) {
-                updated.push_back(dark_mode_line);
-                wrote_dark_mode = true;
-            }
-            in_application_section = is_section(current_line, "application");
-            found_application_section = found_application_section || in_application_section;
-        }
-
-        if (in_application_section && is_key(current_line, "dark_mode")) {
-            if (!wrote_dark_mode) {
-                updated.push_back(dark_mode_line);
-                wrote_dark_mode = true;
-            }
-            continue;
-        }
-        updated.push_back(current_line);
-    }
-
-    if (!wrote_dark_mode) {
-        if (!updated.empty() && !updated.back().empty()) {
-            updated.emplace_back();
-        }
-        if (!found_application_section) {
-            updated.emplace_back("[application]");
-        }
-        updated.push_back(dark_mode_line);
-    }
-
     std::ofstream output(path, std::ios::trunc);
     if (!output) {
         error = "could not open file for writing";
         return false;
     }
-    for (const auto& updated_line : updated) {
-        output << updated_line << '\n';
-    }
+    output << "[application]\n"
+           << "dark_mode=" << (settings.dark_mode ? "yes" : "no") << "\n\n"
+           << "[lemmy]\n"
+           << "instance=" << settings.instance_url << "\n"
+           << "feed=" << lemmy::to_string(settings.listing) << "\n"
+           << "sort=" << lemmy::to_string(settings.post_sort) << "\n"
+           << "comment_sort=" << lemmy::to_string(settings.comment_sort) << "\n";
     if (!output) {
-        error = "failed while writing file";
+        error = "write failed";
         return false;
     }
-
     return true;
 }
 
