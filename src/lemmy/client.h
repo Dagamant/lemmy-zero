@@ -44,6 +44,9 @@ using PostToUi = std::function<void(UiTask)>;
 // paths are removed. Returns an empty string for unusable input.
 std::string normalize_instance_url(const std::string& input);
 
+// The app version (from CMake), e.g. "0.6.0".
+const char* app_version();
+
 // Host part of an instance URL, for display.
 std::string instance_host(const std::string& url);
 
@@ -113,6 +116,17 @@ public:
     void mark_inbox_read(const InboxItem& item, bool read, Callback<bool> cb);
     void mark_all_read(Callback<bool> cb);
     void send_private_message(int64_t recipient_id, const std::string& content, Callback<InboxItem> cb);
+
+    // Search (M5): one result type at a time, best matches first. Pass a
+    // community id to search inside one community (posts and comments).
+    void search(const std::string& query, SearchType type, std::optional<int64_t> community_id, int page,
+                int limit, Callback<SearchResults> cb);
+
+    // Blocks (M5). Blocked people's and communities' content is left out
+    // of feeds by the server.
+    void block_person(int64_t person_id, bool block, Callback<bool> cb);
+    void block_community(int64_t community_id, bool block, Callback<bool> cb);
+    void block_instance(int64_t instance_id, bool block, Callback<bool> cb);
 
     // A person's profile with one page (from 1) of their newest posts and comments.
     void get_person(int64_t person_id, int page, int limit, Callback<PersonDetails> cb);

@@ -54,9 +54,13 @@ Navigator::~Navigator() {
 std::unique_ptr<lemmy::Client> Navigator::make_client(const std::string& url) {
     auto client = std::make_unique<lemmy::Client>(
         url, [this](lemmy::UiTask task) { dispatcher_.post(std::move(task)); });
-    if (auto account = accounts_.load(); account && account->instance_url == url) {
-        client->set_auth(account->jwt);
+    auto account = accounts_.load();
+    if (!account || account->instance_url != url) {
+        // Use a saved login for this instance, if there is one.
+        account = accounts_.find(url);
+        if (account) accounts_.set_active(account);
     }
+    if (account && account->instance_url == url) client->set_auth(account->jwt);
     return client;
 }
 
@@ -146,6 +150,7 @@ void Navigator::connect(const std::string& instance_url,
         retire(std::move(client_));
         client_ = std::move(pending_client_);
         open_home();
+        refresh_unread();
     });
 }
 
@@ -217,6 +222,39 @@ void Navigator::logout() {
     toast("Logged out", screen::ToastKind::Info);
     open_home();
     if (client_) fetch_site(*client_, nullptr);
+}
+
+std::vector<screen::SavedAccount> Navigator::accounts() const {
+    std::vector<screen::SavedAccount> out;
+    const auto active = accounts_.load();
+    for (const auto& account : accounts_.load_all()) {
+        out.push_back({account.instance_url, account.username,
+                       active && active->same_as(account) && site_.logged_in});
+    }
+    return out;
+}
+
+void Navigator::switch_account(const screen::SavedAccount& saved) {
+    std::optional<Account> target;
+    for (const auto& account : accounts_.load_all()) {
+        if (account.instance_url == saved.instance_url && account.username == saved.username) target = account;
+    }
+    if (!target) return;
+    accounts_.set_active(target);
+    view_model_.settings().listing = lemmy::ListingType::Subscribed;
+    view_model_.set_unread(0);
+    toast("Switching to " + target->username + "@" + lemmy::instance_host(target->instance_url),
+          screen::ToastKind::Info);
+    connect(target->instance_url, [this](const lemmy::Error& error) {
+        toast("Couldn't switch: " + error.message, screen::ToastKind::Error);
+    });
+}
+
+void Navigator::refresh_site(std::function<void()> done) {
+    if (!client_) return;
+    fetch_site(*client_, [done](lemmy::Result<lemmy::Site>) {
+        if (done) done();
+    });
 }
 
 void Navigator::refresh_unread() {

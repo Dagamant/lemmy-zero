@@ -14,12 +14,16 @@
 #include "post_screen.h"
 #include "styles.h"
 #include "community_info_screen.h"
+#include "content_filter.h"
 #include "inbox_screen.h"
 #include "profile_screen.h"
+#include "search_screen.h"
+#include "settings_screen.h"
 #include "subscriptions_screen.h"
 #include "text.h"
 
 #include <algorithm>
+#include <functional>
 
 namespace screen {
 namespace {
@@ -96,6 +100,10 @@ FeedScreen::FeedScreen(Host& host,
       kind_(kind),
       community_(std::move(community)),
       sort_(kind == Kind::Saved ? lemmy::PostSort::New : view_model.settings().post_sort) {
+    if (kind_ == Kind::Community) {
+        const auto& sorts = view_model.settings().community_sorts;
+        if (auto it = sorts.find(community_->actor_id); it != sorts.end()) sort_ = it->second;
+    }
     init();
 }
 
@@ -129,14 +137,14 @@ std::vector<view::widgets::HelpRow> FeedScreen::help_rows() const {
         {"Enter / c", "Open post"},
         {"u  d", "Upvote / downvote"},
         {"s  Del  n", "Save / hide / new post"},
-        {"p", "View post's image"},
+        {"p  /", "View post's image / search"},
     };
     switch (kind_) {
         case Kind::Main:
             rows.push_back({"o  v", "Sort / feed"});
             rows.push_back({"h", "Open the post's community"});
             rows.push_back({"i", "Inbox (logged in) / switch instance"});
-            rows.push_back({"a", "Account: inbox, profile, saved, more"});
+            rows.push_back({"a", "Account: inbox, profile, settings, switch"});
             break;
         case Kind::Community:
             rows.push_back({"o", "Sort"});
@@ -184,6 +192,7 @@ void FeedScreen::reload() {
     end_reached_ = false;
     loading_ = false;
     skipped_read_ = 0;
+    filter_signature_ = current_filter_signature();
     refresh_title();
     set_footer(footer());
     set_status("Loading...");
@@ -251,6 +260,12 @@ void FeedScreen::on_page(lemmy::Result<lemmy::PostPage> result, bool first_page)
     // Keep the loading row at the end while new rows are added before it.
     drop_loading_item();
     const bool hide_read = kind_ == Kind::Main && host().logged_in() && view_model().settings().hide_read;
+    const auto& settings = view_model().settings();
+    const lemmy::ContentFilter filter = kind_ == Kind::Saved
+                                            ? lemmy::ContentFilter()
+                                            : lemmy::ContentFilter(settings.filter_keywords, settings.filter_sites,
+                                                                   settings.nsfw == model::NsfwMode::Hide);
+    const bool skipping = hide_read || !filter.empty();
     size_t added = 0;
     for (auto& post : page.posts) {
         // Lemmy can repeat a post across pages when scores change; skip those.
@@ -258,13 +273,14 @@ void FeedScreen::on_page(lemmy::Result<lemmy::PostPage> result, bool first_page)
                                       [&post](const lemmy::Post& p) { return p.id == post.id; });
         if (seen) continue;
         if (hide_read && post.read) continue;
+        if (filter.hides(post)) continue;
         append_post_item(post);
         posts_.push_back(std::move(post));
         ++added;
     }
 
     // A page of only read posts: fetch on, but not forever.
-    if (hide_read && added == 0 && !end_reached_) {
+    if (skipping && added == 0 && !end_reached_) {
         if (++skipped_read_ < kMaxSkippedPages) {
             load_more();
             return;
@@ -278,6 +294,7 @@ void FeedScreen::on_page(lemmy::Result<lemmy::PostPage> result, bool first_page)
         if (kind_ == Kind::Saved) set_status("Nothing saved yet.\nPress s on a post to save it.");
         else if (kind_ == Kind::Community) set_status("No posts in this community yet.");
         else if (hide_read) set_status("You've read everything here.\nPress a to show read posts.");
+        else if (!filter.empty()) set_status("Everything here was filtered out.\nSee Settings in the account menu (a).");
         else if (view_model().settings().listing == lemmy::ListingType::Subscribed)
             set_status("No posts from your communities yet.\nPress v for Local or All.");
         else set_status("No posts here yet.");
@@ -300,7 +317,7 @@ void FeedScreen::append_post_item(const lemmy::Post& post) {
         lv_obj_set_style_pad_column(item, 5, 0);
 
         auto* thumb = view::widgets::image_box_create(item, kThumbSize, kThumbSize);
-        if (post.nsfw) {
+        if (post.nsfw && view_model().settings().nsfw != model::NsfwMode::Show) {
             view::widgets::image_box_set_message(thumb, "NSFW");
         } else {
             view::widgets::image_box_load(thumb, host().images(), thumbnail_urls,
@@ -483,52 +500,79 @@ void FeedScreen::new_post() {
 }
 
 void FeedScreen::open_account_menu() {
-    if (!host().logged_in()) {
-        host().push(std::make_unique<LoginScreen>(host(), view_model(), assets()));
-        return;
-    }
-    const bool hide_read = view_model().settings().hide_read;
-    const int unread = view_model().unread();
-    std::vector<std::string> options = {
-        unread > 0 ? "Inbox (" + std::to_string(unread) + " unread)" : std::string("Inbox"),
-        "My profile",
-        "Subscriptions",
-        "Saved posts",
-        std::string("Hide read posts: ") + (hide_read ? "on" : "off"),
-        "Switch instance",
-        "Log out " + host().site().me.name,
+    std::vector<std::string> options;
+    std::vector<std::function<void()>> actions;
+    auto add = [&options, &actions](std::string label, std::function<void()> action) {
+        options.push_back(std::move(label));
+        actions.push_back(std::move(action));
     };
-    picker_.open("Account", options, 0, [this](int choice) {
-        switch (choice) {
-            case 0:
-                host().push(std::make_unique<InboxScreen>(host(), view_model(), assets()));
-                break;
-            case 1:
-                host().push(std::make_unique<ProfileScreen>(host(), view_model(), assets(), host().site().me));
-                break;
-            case 2:
-                host().push(std::make_unique<SubscriptionsScreen>(host(), view_model(), assets()));
-                break;
-            case 3:
-                host().push(FeedScreen::saved(host(), view_model(), assets()));
-                break;
-            case 4:
-                view_model().settings().hide_read = !view_model().settings().hide_read;
-                host().save_settings();
-                host().toast(view_model().settings().hide_read ? "Hiding read posts" : "Showing read posts",
-                             ToastKind::Info);
-                if (kind_ == Kind::Main) reload();
-                break;
-            case 5:
-                host().push(std::make_unique<InstanceScreen>(host(), view_model(), assets()));
-                break;
-            case 6:
-                host().logout();
-                break;
-            default:
-                break;
+    if (host().logged_in()) {
+        const int unread = view_model().unread();
+        add(unread > 0 ? "Inbox (" + std::to_string(unread) + " unread)" : std::string("Inbox"), [this] {
+            host().push(std::make_unique<InboxScreen>(host(), view_model(), assets()));
+        });
+        add("My profile", [this] {
+            host().push(std::make_unique<ProfileScreen>(host(), view_model(), assets(), host().site().me));
+        });
+        add("Subscriptions", [this] {
+            host().push(std::make_unique<SubscriptionsScreen>(host(), view_model(), assets()));
+        });
+        add("Saved posts", [this] { host().push(FeedScreen::saved(host(), view_model(), assets())); });
+        add("Settings", [this] { host().push(std::make_unique<SettingsScreen>(host(), view_model(), assets())); });
+        add("Switch account", [this] { open_account_switcher(); });
+        add("Log out " + host().site().me.name, [this] { host().logout(); });
+    } else {
+        add("Log in", [this] { host().push(std::make_unique<LoginScreen>(host(), view_model(), assets())); });
+        for (const auto& account : host().accounts()) {
+            add("Use " + account.username + "@" + lemmy::instance_host(account.instance_url),
+                [this, account] { host().switch_account(account); });
         }
+        add("Switch instance", [this] {
+            host().push(std::make_unique<InstanceScreen>(host(), view_model(), assets()));
+        });
+        add("Settings", [this] { host().push(std::make_unique<SettingsScreen>(host(), view_model(), assets())); });
+    }
+    picker_.open(host().logged_in() ? "Account" : "Not logged in", options, 0, [actions](int choice) {
+        if (choice >= 0 && choice < static_cast<int>(actions.size())) actions[static_cast<size_t>(choice)]();
     });
+}
+
+void FeedScreen::open_account_switcher() {
+    std::vector<std::string> options;
+    std::vector<std::function<void()>> actions;
+    int current = 0;
+    for (const auto& account : host().accounts()) {
+        if (account.active) current = static_cast<int>(options.size());
+        options.push_back((account.active ? "✓ " : "") + account.username + "@" +
+                          lemmy::instance_host(account.instance_url));
+        actions.push_back([this, account] {
+            if (!account.active) host().switch_account(account);
+        });
+    }
+    options.push_back("+ Add account here");
+    actions.push_back([this] { host().push(std::make_unique<LoginScreen>(host(), view_model(), assets())); });
+    options.push_back("+ Other instance");
+    actions.push_back([this] { host().push(std::make_unique<InstanceScreen>(host(), view_model(), assets())); });
+    picker_.open("Switch account", options, current, [actions](int choice) {
+        if (choice >= 0 && choice < static_cast<int>(actions.size())) actions[static_cast<size_t>(choice)]();
+    });
+}
+
+void FeedScreen::on_shown() {
+    // Settings changed elsewhere (filters, NSFW, read posts): reload.
+    if (!filter_signature_.empty() && filter_signature_ != current_filter_signature()) reload();
+}
+
+std::string FeedScreen::current_filter_signature() {
+    const auto& settings = view_model().settings();
+    std::string signature = std::to_string(settings.hide_read) + model::to_string(settings.nsfw);
+    for (const auto& keyword : settings.filter_keywords) signature += "|k" + keyword;
+    for (const auto& site : settings.filter_sites) signature += "|s" + site;
+    const auto& blocks = host().site();
+    signature += "|b" + std::to_string(blocks.blocked_people.size()) + "," +
+                 std::to_string(blocks.blocked_communities.size()) + "," +
+                 std::to_string(blocks.blocked_instances.size());
+    return signature;
 }
 
 void FeedScreen::pick_feed() {
@@ -558,6 +602,10 @@ void FeedScreen::pick_sort() {
         sort_ = lemmy::post_sorts()[static_cast<size_t>(choice)];
         if (kind_ == Kind::Main) {
             view_model().settings().post_sort = sort_;
+            host().save_settings();
+        } else if (kind_ == Kind::Community) {
+            // Remembered for this community.
+            view_model().settings().community_sorts[community_->actor_id] = sort_;
             host().save_settings();
         }
         reload();
@@ -634,6 +682,11 @@ bool FeedScreen::handle_key(uint32_t key) {
     }
     if (kind_ == Kind::Community && key == 'h') {
         host().push(std::make_unique<CommunityInfoScreen>(host(), view_model(), assets(), *community_));
+        return true;
+    }
+    if (key == '/') {
+        host().push(std::make_unique<SearchScreen>(host(), view_model(), assets(),
+                                                   kind_ == Kind::Community ? community_ : std::nullopt));
         return true;
     }
     if (key == 'i' && host().logged_in()) {

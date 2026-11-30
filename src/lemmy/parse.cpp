@@ -44,6 +44,7 @@ Person person(const json& j) {
     p.actor_id = str(j, "actor_id");
     p.local = flag(j, "local");
     p.bot = flag(j, "bot_account");
+    p.instance_id = num(j, "instance_id");
     return p;
 }
 
@@ -63,6 +64,7 @@ Community community(const json& j) {
     c.description = str(j, "description");
     c.local = flag(j, "local");
     c.nsfw = flag(j, "nsfw");
+    c.instance_id = num(j, "instance_id");
     return c;
 }
 
@@ -181,6 +183,18 @@ Site site(const std::string& body) {
                 out.follows.push_back(std::move(c));
             }
         }
+        auto each = [&my_user](const char* key, auto fn) {
+            if (auto it = my_user.find(key); it != my_user.end() && it->is_array()) {
+                for (const auto& entry : *it) fn(entry);
+            }
+        };
+        each("person_blocks", [&out](const json& e) { out.blocked_people.push_back(person(child(e, "target"))); });
+        each("community_blocks",
+             [&out](const json& e) { out.blocked_communities.push_back(community(child(e, "community"))); });
+        each("instance_blocks", [&out](const json& e) {
+            const auto& instance = child(e, "instance");
+            out.blocked_instances.push_back({num(instance, "id"), str(instance, "domain")});
+        });
     }
     return out;
 }
@@ -280,6 +294,21 @@ UnreadCounts unread_counts(const std::string& body) {
     out.replies = num(j, "replies");
     out.mentions = num(j, "mentions");
     out.messages = num(j, "private_messages");
+    return out;
+}
+
+SearchResults search(const std::string& body) {
+    const auto j = json::parse(body);
+    SearchResults out;
+    auto each = [&j](const char* key, auto fn) {
+        if (auto it = j.find(key); it != j.end() && it->is_array()) {
+            for (const auto& v : *it) fn(v);
+        }
+    };
+    each("posts", [&out](const json& v) { out.posts.push_back(post_view(v)); });
+    each("comments", [&out](const json& v) { out.comments.push_back(comment_view(v)); });
+    each("communities", [&out](const json& v) { out.communities.push_back(community_from_view(v)); });
+    each("users", [&out](const json& v) { out.users.push_back(person(child(v, "person"))); });
     return out;
 }
 

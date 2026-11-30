@@ -55,6 +55,9 @@ public:
                const std::string& totp,
                std::function<void(const lemmy::Error*)> done) override;
     void logout() override;
+    std::vector<screen::SavedAccount> accounts() const override;
+    void switch_account(const screen::SavedAccount& account) override;
+    void refresh_site(std::function<void()> done) override;
     lemmy::ImageLoader& images() override { return *images_; }
     void refresh_unread() override;
     void adjust_unread(int delta) override;

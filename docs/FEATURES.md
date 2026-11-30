@@ -31,8 +31,8 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Mark read / hide read posts | **In – M2** | Opening a post marks it read. "Hide read posts" in the account menu (`a`). Mark-read-on-scroll is not done. |
 | Hide individual posts | **In – M2** | `Del`. Lemmy 0.19.4+ `post/hide`. |
 | Saved posts and comments | **In – M2** | `s`. Saved posts feed in the account menu; a saved-comments list is not done. |
-| Favourite communities | **Later – M5** | Stored locally, pinned at the top of the subscriptions list. |
-| Remember sort per community | **Later – M5** | Simple local setting. |
+| Favourite communities | **In – M5** | `s` in subscriptions or community info. Stored locally, listed first with ★. |
+| Remember sort per community | **In – M5** | The sort picked in a community feed is saved for it. |
 | Random community | **Later** | Cheap, but low value. |
 | Crosspost display | **Later** | Show "crossposted to" line in post detail. |
 
@@ -68,7 +68,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Subscriptions list | **In – M2** | Alphabetical. Type-to-filter is not done (plain letters are arrow keys). |
 | Community sidebar / info | **In – M4** | `h`. Description, member/active/post/comment counts, moderators (open their profiles), join/leave. |
 | User profiles (posts, comments, score) | **In – M4** | Name, bio, post/comment counts, moderated communities, newest posts and comments (filterable). Lemmy 0.19 no longer reports a total score. |
-| Block users / communities / instances | **In – M5** | From the post/comment action menu and a settings list. |
+| Block users / communities / instances | **In – M5** | From the post/comment `m` menu; Settings, Blocked lists and unblocks. |
 | User tags (local notes on users) | **Later** | |
 
 ## Inbox and messaging
@@ -87,7 +87,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Instance picker | **In – M1** | Short default list plus free-text entry. |
 | Anonymous browsing | **In – M1** | |
 | Login with username/password | **In – M2** | Includes TOTP 2FA prompt. JWT stored in `account.conf` next to the settings file with `0600` permissions; the password is never stored. One account at a time. |
-| Multiple accounts and switcher | **In – M5** | |
+| Multiple accounts and switcher | **In – M5** | Account menu, Switch account. Accounts on one or several instances. |
 | Sign up | **Out** | Captcha and email verification; do it on a phone. |
 | Biometric lock | **Out** | No hardware. |
 
@@ -95,7 +95,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 
 | Voyager feature | Decision | Notes |
 |---|---|---|
-| Search posts, comments, communities, users | **In – M5** | `/` from any list. One result type at a time. |
+| Search posts, comments, communities, users | **In – M5** | `/` from a feed (scoped to the community in a community feed). One result type at a time; `Tab` switches. |
 | Resolve federated URLs (`resolve_object`) | **Later** | |
 | Trending communities | **Later** | Community list sorted by active. |
 
@@ -104,9 +104,9 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Voyager feature | Decision | Notes |
 |---|---|---|
 | Light / dark mode | **In – M1** | Template already supports this. |
-| Default feed and sort | **In – M5** | |
-| NSFW blur / hide | **In – M5** | Hide by default; text-only means "blur" is just a label. |
-| Filtered keywords and websites | **In – M5** | Client-side filtering. |
+| Default feed and sort | **In – M5** | Settings: feed at start, post sort, comment sort. |
+| NSFW blur / hide | **In – M5** | Settings: hide NSFW posts, hide their images until opened (default), or show everything. |
+| Filtered keywords and websites | **In – M5** | Client-side: title/body keywords and link hosts (with subdomains). |
 | Show/hide votes, show user instance | **Later** | |
 | Text size | **Later** | Two sizes at most. |
 | Gestures, haptics, app icon, themes, two-column, device mode | **Out** | Touch- or platform-specific. |
@@ -133,5 +133,6 @@ is solid. **Out** = doesn't fit the hardware or the app.
 4. **M4 – Inbox & people.** ✅ Done: Inbox (replies, mentions, PMs) with
    filters and mark read, unread badge, single-thread view, conversations,
    user profiles, community info.
-5. **M5 – Polish.** Search, multiple accounts, blocks, keyword filters, NSFW
-   settings, favourites, default feed/sort.
+5. **M5 – Polish.** ✅ Done: Search, multiple accounts, blocks, keyword and
+   website filters, NSFW settings, favourites, default feed/sort, sort per
+   community, settings screen.

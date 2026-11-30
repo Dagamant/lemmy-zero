@@ -83,6 +83,24 @@ bool load_application_config(const std::string& path,
             settings.post_sort = lemmy::post_sort_from_string(value).value_or(settings.post_sort);
         } else if (section == "lemmy" && key == "hide_read") {
             parse_bool(value, settings.hide_read);
+        } else if (section == "lemmy" && key == "nsfw") {
+            for (auto mode : {model::NsfwMode::Hide, model::NsfwMode::Blur, model::NsfwMode::Show}) {
+                if (lowercase(value) == model::to_string(mode)) settings.nsfw = mode;
+            }
+        } else if (section == "filters" && key == "keyword" && !value.empty()) {
+            settings.filter_keywords.push_back(value);
+        } else if (section == "filters" && key == "site" && !value.empty()) {
+            settings.filter_sites.push_back(value);
+        } else if (section == "communities" && key == "favourite" && !value.empty()) {
+            settings.favourites.push_back(value);
+        } else if (section == "communities" && key == "sort") {
+            // "<actor id> <Sort>"
+            const auto space = value.rfind(' ');
+            if (space != std::string::npos) {
+                if (auto sort = lemmy::post_sort_from_string(trim(value.substr(space + 1)))) {
+                    settings.community_sorts[trim(value.substr(0, space))] = *sort;
+                }
+            }
         } else if (section == "lemmy" && key == "comment_sort") {
             settings.comment_sort =
                 lemmy::comment_sort_from_string(value).value_or(settings.comment_sort);
@@ -118,7 +136,16 @@ bool save_application_config(const std::string& path,
            << "feed=" << lemmy::to_string(settings.listing) << "\n"
            << "sort=" << lemmy::to_string(settings.post_sort) << "\n"
            << "comment_sort=" << lemmy::to_string(settings.comment_sort) << "\n"
-           << "hide_read=" << (settings.hide_read ? "yes" : "no") << "\n";
+           << "hide_read=" << (settings.hide_read ? "yes" : "no") << "\n"
+           << "nsfw=" << model::to_string(settings.nsfw) << "\n\n"
+           << "[filters]\n";
+    for (const auto& keyword : settings.filter_keywords) output << "keyword=" << keyword << "\n";
+    for (const auto& site : settings.filter_sites) output << "site=" << site << "\n";
+    output << "\n[communities]\n";
+    for (const auto& favourite : settings.favourites) output << "favourite=" << favourite << "\n";
+    for (const auto& [community, sort] : settings.community_sorts) {
+        output << "sort=" << community << " " << lemmy::to_string(sort) << "\n";
+    }
     if (!output) {
         error = "write failed";
         return false;

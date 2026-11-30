@@ -8,7 +8,7 @@ deleted, and images uploaded to /pictrs/image. Accounts: log in as "demo" / "pas
 "twofa" / "password" with 2FA code 123456. Votes, saves, read marks, hidden
 posts and subscriptions are kept in memory per user. "demo" has a seeded
 inbox (replies, a mention, private messages); profiles (/user), community
-info (/community) and sending messages work too. Also serves generated sample images under
+info (/community), sending messages, /search and blocks work too. Also serves generated sample images under
 /pictrs/image/ (needs Pillow), honoring pict-rs' ?format=jpg&thumbnail=N.
 
     python3 tools/mock_lemmy_server.py --port 8536
@@ -289,11 +289,26 @@ class UserState:
         self.hidden = set()
         # demo starts subscribed to two communities
         self.follows = {1, 6}
+        self.blocked_people = set()
+        self.blocked_communities = set()
+        self.blocked_instances = set()
 
 
 STATES = {}
 UPLOADS = {}  # name -> (bytes, content type)
 NEXT_IDS = {"post": 2000, "comment": 9100, "upload": 1, "message": 100}
+
+
+INSTANCES = {1: HOST, 2: "other.example", 3: "lemmy.example"}
+
+
+def is_blocked(user, post):
+    if not user or user == "invalid":
+        return False
+    return (post["creator"]["id"] in user.blocked_people
+            or post["community"]["id"] in user.blocked_communities
+            or post["community"].get("instance_id") in user.blocked_instances
+            or post["creator"].get("instance_id") in user.blocked_instances)
 
 
 def account_person(name):
@@ -462,7 +477,11 @@ def my_user(user):
             "counts": {"person_id": pid, "post_count": 0, "comment_count": 0},
         },
         "follows": [{"community": community(cid), "follower": {}} for cid in sorted(user.follows)],
-        "moderates": [], "community_blocks": [], "instance_blocks": [], "person_blocks": [],
+        "moderates": [],
+        "community_blocks": [{"person": {}, "community": community(cid)} for cid in sorted(user.blocked_communities)],
+        "instance_blocks": [{"person": {}, "instance": {"id": iid, "domain": INSTANCES.get(iid, "unknown")}}
+                            for iid in sorted(user.blocked_instances)],
+        "person_blocks": [{"person": {}, "target": find_person(pid)} for pid in sorted(user.blocked_people)],
         "discussion_languages": [],
     }
 
@@ -612,6 +631,22 @@ class Handler(BaseHTTPRequestHandler):
                    "content": body["content"], "read": False, "deleted": False, "published": iso(0)}
             MESSAGES.append(msg)
             return self.send_json(200, {"private_message_view": message_view(msg)})
+
+        if path in ("/api/v3/user/block", "/api/v3/community/block", "/api/v3/site/block"):
+            kind = path.split("/")[3]
+            key, target = {"user": ("person_id", user.blocked_people),
+                           "community": ("community_id", user.blocked_communities),
+                           "site": ("instance_id", user.blocked_instances)}[kind]
+            tid = int(body.get(key, 0))
+            if kind == "user" and tid == me_id:
+                return self.send_json(400, {"error": "cant_block_yourself"})
+            if kind == "site" and tid == 1:
+                return self.send_json(400, {"error": "cant_block_local_instance"})
+            if body.get("block"):
+                target.add(tid)
+            else:
+                target.discard(tid)
+            return self.send_json(200, {"blocked": bool(body.get("block"))})
 
         if path == "/api/v3/user/logout":
             REVOKED.add(self.headers["Authorization"][7:])
@@ -842,6 +877,36 @@ class Handler(BaseHTTPRequestHandler):
                 out.append(v)
             return self.send_json(200, {"replies" if is_reply else "mentions": out})
 
+        if path == "/api/v3/search":
+            words = q.get("q", "").lower().split()
+            kind = q.get("type_", "All")
+            limit = int(q.get("limit", 20))
+
+            def hit(*texts):
+                text = " ".join(t or "" for t in texts).lower()
+                return words and all(w in text for w in words)
+            out = {"type_": kind, "posts": [], "comments": [], "communities": [], "users": []}
+            cid_filter = int(q["community_id"]) if q.get("community_id") else None
+            if kind in ("Posts", "All"):
+                found = [p for p in POSTS if hit(p["post"]["name"], p["post"]["body"])
+                         and (cid_filter is None or p["community"]["id"] == cid_filter)
+                         and not is_blocked(user, p)]
+                found = sorted(found, key=lambda p: p["counts"]["score"], reverse=True)
+                out["posts"] = [view_post(p, user) for p in page_of(found, q)]
+            if kind in ("Comments", "All"):
+                found = [c for cs in COMMENTS.values() for c in cs if hit(c["comment"]["content"])
+                         and (cid_filter is None or find_post(c["comment"]["post_id"])["community"]["id"] == cid_filter)]
+                out["comments"] = [full_comment(c, user) for c in page_of(found, q)]
+            if kind in ("Communities", "All"):
+                found = [c[0] for c in COMMUNITIES if hit(c[1], c[2])]
+                out["communities"] = [view_community(cid, user) for cid in page_of(found, q)]
+            if kind in ("Users", "All"):
+                people = [find_person(100 + i) for i in range(len(USERS))] + [account_person(n) for n in ACCOUNTS]
+                found = [p for p in people if hit(p["name"])]
+                out["users"] = [{"person": p, "counts": {"post_count": 0, "comment_count": 0}}
+                                for p in page_of(found, q)]
+            return self.send_json(200, out)
+
         if path == "/api/v3/user":
             target = None
             if q.get("person_id"):
@@ -906,7 +971,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(400, {"error": "not_logged_in"})
                 posts = [p for p in POSTS if p["post"]["id"] in user.saved_posts]
             if user:
-                posts = [p for p in posts if p["post"]["id"] not in user.hidden]
+                posts = [p for p in posts if p["post"]["id"] not in user.hidden and not is_blocked(user, p)]
             posts = [view_post(p, user) for p in sort_posts(posts, q.get("sort", "Hot"))]
             limit = int(q.get("limit", 20))
             start = int(q["page_cursor"][2:]) if q.get("page_cursor", "").startswith("Pa") else 0

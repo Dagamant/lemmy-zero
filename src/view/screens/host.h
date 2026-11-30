@@ -13,10 +13,18 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace screen {
 
 class BaseScreen;
+
+// A saved login, as listed in the account switcher.
+struct SavedAccount {
+    std::string instance_url;
+    std::string username;
+    bool active{};
+};
 
 enum class ToastKind { Info, Success, Warning, Error };
 
@@ -50,6 +58,12 @@ public:
                        const std::string& totp,
                        std::function<void(const lemmy::Error*)> done) = 0;
     virtual void logout() = 0;
+    // Saved logins (several instances or users), and switching between them.
+    // Switching connects to the account's instance and opens its feed.
+    virtual std::vector<SavedAccount> accounts() const = 0;
+    virtual void switch_account(const SavedAccount& account) = 0;
+    // Fetches the site info again (e.g. after a block); `done` may be null.
+    virtual void refresh_site(std::function<void()> done) = 0;
 
     // Unread inbox count shown in the title bar. refresh_unread() asks the
     // server now (it is also polled every few minutes while logged in);

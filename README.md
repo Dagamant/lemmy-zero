@@ -23,12 +23,15 @@ on this hardware.
   <img src="screenshot/lemmy-zero-picker.png" alt="Image picker" width="320">
   <img src="screenshot/lemmy-zero-inbox.png" alt="Inbox" width="320">
   <img src="screenshot/lemmy-zero-profile.png" alt="Profile" width="320">
+  <img src="screenshot/lemmy-zero-search.png" alt="Search" width="320">
+  <img src="screenshot/lemmy-zero-settings.png" alt="Settings" width="320">
 </p>
 
-> **Status:** M1 to M4 work in the desktop simulator against the mock server:
-> browsing, images, logging in, voting, saving, subscribing, replying,
-> creating, editing and deleting posts and comments (including image posts),
-> the inbox and private messages, profiles and community info.
+> **Status:** All five milestones work in the desktop simulator against the
+> mock server: browsing, images, logging in (several accounts), voting,
+> saving, subscribing, replying, creating, editing and deleting posts and
+> comments (including image posts), the inbox and private messages,
+> profiles, community info, search, blocks, filters and settings.
 > Browsing and the keyboard have been tried on a CardputerZero. See the
 > [feature plan](docs/FEATURES.md) for what's next.
 
@@ -40,7 +43,7 @@ on this hardware.
 | **M2 – Account & interaction** ✅ | Log in (incl. 2FA), upvote/downvote, save, subscribe/unsubscribe, subscriptions list, saved posts, mark read, hide read posts, hide a post. |
 | **M3 – Writing** ✅ | Reply to posts and comments, edit/delete your own, create text, link and image posts (pick a picture on the device, with preview). |
 | **M4 – Inbox & people** ✅ | Inbox (replies, mentions, private messages), unread badge, single-thread view, user profiles, community info. |
-| **M5 – Polish** | Search, multiple accounts, blocks, keyword filters, NSFW handling, favourites, settings. |
+| **M5 – Polish** ✅ | Search, multiple accounts, blocks, keyword and website filters, NSFW handling, favourite communities, sort per community, settings. |
 
 The full Voyager feature inventory, with what is in, deferred, or out (and
 why), is in [docs/FEATURES.md](docs/FEATURES.md). Lemmy API notes are in
@@ -66,10 +69,11 @@ symbol printed on it (for example `Sym+2` is `@` and `Sym+B` is `.`).
 | `u` / `d` | Upvote / downvote (again to undo) | Upvote / downvote the post or selected comment | |
 | `s` | Save / unsave | Save / unsave the post or selected comment | |
 | `Del` | Hide the post (Lemmy 0.19.4+) | | |
-| `a` | Log in, or the account menu: inbox, your profile, subscriptions, saved posts, hide read posts, switch instance, log out | | |
+| `a` | Account menu: inbox, your profile, subscriptions, saved posts, settings, switch account, log out (logged out: log in, saved accounts, switch instance, settings) | | |
+| `/` | Search (in a community feed: search that community) | | |
 | `r` | | Reply to the post, or to the selected comment | |
 | `n` | New post (in a community feed it's preselected) | | |
-| `m` | Join / leave (community feed and subscriptions list) | More: reply, edit / delete your own, the author's profile, message the author, community info | |
+| `m` | Join / leave (community feed and subscriptions list) | More: reply, edit / delete your own, the author's profile, message the author, community info, block the author, community or instance | |
 | `o` | Sort posts | Sort comments | |
 | `v` | Feed: Subscribed (logged in) / Local / All | | |
 | `h` | Open the post's community; in a community feed, its info | Community info | |
@@ -99,8 +103,15 @@ with two-factor login are asked for the code. The password is sent only to
 your instance and is never stored. Lemmy Zero keeps the login token in
 `~/.config/lemmy-zero/account.conf`, readable only by you; delete that file
 (or choose Log out) to log out. Logging in opens your Subscribed feed.
-Opening a post marks it read, and "Hide read posts" in the account menu skips
+Opening a post marks it read, and "Hide read posts" in Settings skips
 posts you've already read.
+
+You can stay logged in to several accounts, on one instance or several:
+choose Switch account in the account menu, then "Add account here" (or
+"Other instance" to pick another instance first and log in there). The same
+list switches between them; switching opens that account's instance and
+Subscribed feed. Log out forgets only the current account. When logged out,
+the account menu lists your saved accounts to pick from.
 
 ### Writing
 
@@ -148,7 +159,26 @@ in the account menu. Community info (`h` in a post or community feed) shows
 the description, member and activity counts and moderators; `m` joins or
 leaves and `Enter` opens the feed or a moderator's profile.
 
-Planned for later milestones: `/` search, blocks, multiple accounts.
+### Search, settings and blocks
+
+`/` in a feed opens search. Type and press `Enter`; `Tab` switches between
+posts, comments, communities and users; `Down` moves into the results
+(`Up` at the top, or `/`, goes back to the box) and `Enter` opens one. In a
+community feed, `/` searches inside that community.
+
+Settings (in the account menu) has the theme, the feed and sorts used at
+start, NSFW posts (hide them, show them with the image hidden until you open
+it, or show everything), hide read posts, filtered keywords and websites,
+and your blocks. Filters run on the device: a post whose title or text
+contains a filtered keyword, or that links to a filtered site (or any of its
+subdomains), is left out of feeds. Add several at once, one per line; `Del`
+removes one. A community feed remembers the sort you pick for it.
+
+Block a user, community or instance from the `m` menu on a post or comment;
+the server then leaves their content out. Settings, Blocked lists them and
+`Enter` unblocks. In the subscriptions list, `s` marks a community as a
+favourite (★); favourites are listed first. `s` on a community's info page
+does the same.
 
 ## Building
 

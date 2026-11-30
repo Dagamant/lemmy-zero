@@ -42,6 +42,7 @@ std::vector<view::widgets::HelpRow> SubscriptionsScreen::help_rows() const {
         {"f x  Space b", "Move, page down / up"},
         {"Enter / c", "Open community"},
         {"m", "Leave / rejoin community"},
+        {"s", "Favourite (listed first)"},
         {"g", "Refresh"},
         {"Esc / z", "Back"},
     };
@@ -49,7 +50,7 @@ std::vector<view::widgets::HelpRow> SubscriptionsScreen::help_rows() const {
 
 void SubscriptionsScreen::build_content(lv_obj_t* content) {
     list_ = std::make_unique<view::widgets::SelectableList>(content);
-    set_footer("f/x move  c open  m leave/rejoin  z back  ? keys");
+    set_footer("f/x move  c open  s favourite  m leave  z back  ? keys");
     set_status("Loading...");
     loading_ = true;
     load_page(1);
@@ -88,7 +89,13 @@ void SubscriptionsScreen::load_page(int page) {
 }
 
 void SubscriptionsScreen::show_all() {
-    std::sort(communities_.begin(), communities_.end(), [](const lemmy::Community& a, const lemmy::Community& b) {
+    const auto& settings = view_model().settings();
+    // Favourites first, then alphabetical.
+    std::sort(communities_.begin(), communities_.end(),
+              [&settings](const lemmy::Community& a, const lemmy::Community& b) {
+        const bool fa = settings.is_favourite(a.actor_id);
+        const bool fb = settings.is_favourite(b.actor_id);
+        if (fa != fb) return fa;
         return lower(a.handle()) < lower(b.handle());
     });
     list_->clear();
@@ -131,6 +138,7 @@ void SubscriptionsScreen::update_row(size_t index) {
     if (index >= labels_.size()) return;
     const auto& community = communities_[index];
     std::string text = community.handle();
+    if (view_model().settings().is_favourite(community.actor_id)) text = "★ " + text;
     if (community.subscribed == lemmy::SubscribedState::NotSubscribed) text += "  (left)";
     if (community.subscribed == lemmy::SubscribedState::Pending) text += "  (pending)";
     lv_label_set_text(labels_[index], text.c_str());
@@ -187,6 +195,21 @@ bool SubscriptionsScreen::handle_key(uint32_t key) {
         case 'm':
             toggle_selected();
             return true;
+        case 's': {
+            const int index = list_->selected();
+            if (index < 0 || index >= static_cast<int>(communities_.size())) return true;
+            const auto community = communities_[static_cast<size_t>(index)];
+            const bool now = view_model().settings().toggle_favourite(community.actor_id);
+            host().save_settings();
+            host().toast(now ? "★ " + community.handle() + " is a favourite" : "Removed from favourites",
+                         ToastKind::Success);
+            show_all();
+            // Follow the community to its new place.
+            for (size_t i = 0; i < communities_.size(); ++i) {
+                if (communities_[i].id == community.id) list_->select(static_cast<int>(i));
+            }
+            return true;
+        }
         case 'g':
             if (loading_) return true;
             communities_.clear();

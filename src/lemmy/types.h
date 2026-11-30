@@ -47,6 +47,7 @@ struct Person {
     std::string actor_id;      // federated URL
     bool local{};
     bool bot{};
+    int64_t instance_id{};
 
     // "name" for local users, "name@host" for remote ones.
     std::string handle() const;
@@ -60,6 +61,7 @@ struct Community {
     std::string description;   // markdown
     bool local{};
     bool nsfw{};
+    int64_t instance_id{};
     int64_t subscribers{};
     SubscribedState subscribed{SubscribedState::NotSubscribed};
 
@@ -114,6 +116,11 @@ struct Comment {
     int64_t root_id() const;
 };
 
+struct BlockedInstance {
+    int64_t id{};
+    std::string domain;
+};
+
 struct Site {
     std::string name;
     std::string description;
@@ -122,6 +129,9 @@ struct Site {
     bool logged_in{};
     Person me;                 // the logged-in user (when logged_in)
     std::vector<Community> follows;  // the logged-in user's subscriptions
+    std::vector<Person> blocked_people;
+    std::vector<Community> blocked_communities;
+    std::vector<BlockedInstance> blocked_instances;
 
     // True if the server version is at least major.minor.patch. Unknown or
     // unparsable versions count as new enough.
@@ -172,6 +182,19 @@ struct CommunityDetails {
     int64_t users_active_month{};
     std::string published;
     std::vector<Person> moderators;
+};
+
+enum class SearchType { Posts, Comments, Communities, Users };
+
+const char* to_string(SearchType value);   // wire name
+const char* label(SearchType value);
+
+struct SearchResults {
+    std::vector<Post> posts;
+    std::vector<Comment> comments;
+    std::vector<Community> communities;
+    std::vector<Person> users;
+    size_t size() const { return posts.size() + comments.size() + communities.size() + users.size(); }
 };
 
 struct LoginResponse {
