@@ -46,6 +46,8 @@ public:
     lv_style_t* selected() { return &selected_; }
     lv_style_t* footer() { return &footer_; }
     lv_style_t* popup() { return &popup_; }
+    // Frame and placeholder for images while they load.
+    lv_style_t* image_box() { return &image_box_; }
 
 private:
     Styles() = default;
@@ -62,7 +64,7 @@ private:
     lv_style_t item_;
     lv_style_t selected_;
     lv_style_t footer_;
-    lv_style_t popup_;
+    lv_style_t popup_, image_box_;
 };
 
 } // namespace view

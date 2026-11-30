@@ -8,6 +8,7 @@
 #pragma once
 
 #include "client.h"
+#include "image_loader.h"
 
 #include <functional>
 #include <memory>
@@ -38,6 +39,9 @@ public:
     // is called with the error and nothing changes.
     virtual void connect(const std::string& instance_url,
                          std::function<void(const lemmy::Error&)> failed) = 0;
+
+    // Shared image downloader and cache.
+    virtual lemmy::ImageLoader& images() = 0;
 
     virtual void save_settings() = 0;
     virtual void toast(const std::string& message, ToastKind kind = ToastKind::Info) = 0;

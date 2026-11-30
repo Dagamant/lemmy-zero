@@ -47,6 +47,7 @@ public:
     const lemmy::Site& site() const override { return site_; }
     void connect(const std::string& instance_url,
                  std::function<void(const lemmy::Error&)> failed) override;
+    lemmy::ImageLoader& images() override { return *images_; }
     void save_settings() override;
     void toast(const std::string& message, screen::ToastKind kind) override;
 
@@ -62,6 +63,7 @@ private:
     UiDispatcher& dispatcher_;
     ToastFn toast_;
     SaveFn save_;
+    std::unique_ptr<lemmy::ImageLoader> images_;
     std::unique_ptr<lemmy::Client> client_;
     std::unique_ptr<lemmy::Client> pending_client_;
     lemmy::Site site_;

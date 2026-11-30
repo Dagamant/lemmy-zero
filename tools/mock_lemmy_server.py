@@ -3,13 +3,16 @@
 
 Serves made-up sample data for the read-only endpoints the app uses in M1:
 /api/v3/site, /post/list, /post, /comment/list. Responses follow the
-Lemmy 0.19 JSON shapes.
+Lemmy 0.19 JSON shapes. Also serves generated sample images under
+/pictrs/image/ (needs Pillow), honoring pict-rs' ?format=jpg&thumbnail=N.
 
     python3 tools/mock_lemmy_server.py --port 8536
     LEMMY_ZERO_INSTANCE=http://localhost:8536 ./build/linux-x86-64/Debug/lemmy-zero
 """
 
 import argparse
+import io
+import math
 import datetime as dt
 import json
 import random
@@ -17,6 +20,80 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 HOST = "mock.lemmy"
+# Replaced with the address the client used, so image URLs point back here.
+BASE = "http://__mock_base__"
+
+# name -> (width, height, style). Styles are drawn by make_image().
+IMAGES = {
+    "sunset.jpeg": (1200, 800, "sunset"),
+    "tower.jpeg": (600, 1400, "tower"),
+    "badge.png": (512, 512, "badge"),
+    "panorama.jpeg": (2000, 500, "sunset"),
+    "grid.webp": (900, 900, "grid"),
+    "grid.jpeg": (900, 900, "grid"),
+    "preview.jpeg": (800, 420, "grid"),
+}
+
+
+def image_for_post(i):
+    """(url, thumbnail_url) for post i: a mix of image, link and text posts."""
+    pic = lambda name: f"{BASE}/pictrs/image/{name}"
+    if i % 4 == 1:
+        name = ["sunset.jpeg", "tower.jpeg", "badge.png", "panorama.jpeg"][(i // 4) % 4]
+        return pic(name), pic(name)
+    if i == 2:
+        # WebP the app can't decode itself; the pict-rs JPEG conversion still works.
+        return pic("grid.webp"), pic("grid.jpeg")
+    if i % 3 == 0:
+        return f"https://example.com/articles/{i}", (pic("preview.jpeg") if i % 2 == 0 else None)
+    return None, None
+
+
+def make_image(name, fmt=None, max_size=None):
+    from PIL import Image, ImageDraw  # imported lazily so the API works without Pillow
+
+    w, h, style = IMAGES[name]
+    if style == "badge":
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.ellipse((16, 16, w - 16, h - 16), fill=(0, 160, 120, 255), outline=(255, 255, 255, 255), width=12)
+        d.rectangle((w // 2 - 40, 120, w // 2 + 40, h - 120), fill=(255, 255, 255, 230))
+        d.rectangle((140, h // 2 - 40, w - 140, h // 2 + 40), fill=(255, 255, 255, 230))
+    elif style == "grid":
+        img = Image.new("RGB", (w, h), (30, 30, 40))
+        d = ImageDraw.Draw(img)
+        for x in range(0, w, 60):
+            for y in range(0, h, 60):
+                if (x // 60 + y // 60) % 2 == 0:
+                    d.rectangle((x, y, x + 59, y + 59), fill=(80 + x * 150 // w, 60, 180 - y * 120 // h))
+    else:
+        img = Image.new("RGB", (w, h))
+        d = ImageDraw.Draw(img)
+        for y in range(h):
+            t = y / h
+            d.line((0, y, w, y), fill=(int(250 - 120 * t), int(140 - 90 * t), int(60 + 120 * t)))
+        if style == "sunset":
+            r = min(w, h) // 5
+            d.ellipse((w // 2 - r, int(h * 0.55) - r, w // 2 + r, int(h * 0.55) + r), fill=(255, 220, 120))
+            d.rectangle((0, int(h * 0.7), w, h), fill=(20, 40, 70))
+        else:
+            d.rectangle((w // 2 - 60, h // 4, w // 2 + 60, h), fill=(40, 40, 50))
+            d.polygon([(w // 2 - 60, h // 4), (w // 2, h // 10), (w // 2 + 60, h // 4)], fill=(40, 40, 50))
+            for k in range(8):
+                y = h // 4 + 40 + k * 110
+                d.rectangle((w // 2 - 35, y, w // 2 + 35, y + 50), fill=(255, 230, 150))
+    if max_size:
+        img.thumbnail((max_size, max_size))
+    out = io.BytesIO()
+    ext = fmt or name.rsplit(".", 1)[1]
+    if ext in ("jpg", "jpeg"):
+        img.convert("RGB").save(out, "JPEG", quality=85)
+        return out.getvalue(), "image/jpeg"
+    if ext == "png":
+        img.save(out, "PNG")
+        return out.getvalue(), "image/png"
+    img.convert("RGB").save(out, "WEBP")
+    return out.getvalue(), "image/webp"
 NOW = dt.datetime.now(dt.timezone.utc)
 
 COMMUNITIES = [
@@ -112,11 +189,11 @@ def build_posts():
         posts.append({
             "post": {
                 "id": 1000 + i, "name": title,
-                "url": f"https://example.com/articles/{i}" if i % 3 == 0 else None,
+                "url": image_for_post(i)[0], "thumbnail_url": image_for_post(i)[1],
                 "body": BODIES[i % len(BODIES)] or None,
                 "creator_id": 100 + i % len(USERS), "community_id": cid, "removed": False,
                 "locked": i == 4, "published": iso(15 + i * 47), "deleted": False,
-                "nsfw": False, "ap_id": f"https://{HOST}/post/{1000 + i}", "local": True,
+                "nsfw": i == 9, "ap_id": f"https://{HOST}/post/{1000 + i}", "local": True,
                 "language_id": 0, "featured_community": False, "featured_local": i == 0,
             },
             "creator": person(i), "community": community(cid),
@@ -212,7 +289,8 @@ def depth_of(path):
 
 class Handler(BaseHTTPRequestHandler):
     def send_json(self, status, body):
-        data = json.dumps(body).encode()
+        base = "http://" + (self.headers.get("Host") or "localhost")
+        data = json.dumps(body).replace(BASE, base).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -223,6 +301,19 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = url.path
+
+        if path.startswith("/pictrs/image/"):
+            name = path.rsplit("/", 1)[1]
+            if name not in IMAGES:
+                return self.send_json(404, {"error": "not_found"})
+            size = int(q["thumbnail"]) if q.get("thumbnail", "").isdigit() else None
+            data, ctype = make_image(name, q.get("format"), size)
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
 
         if path == "/api/v3/site":
             return self.send_json(200, SITE)

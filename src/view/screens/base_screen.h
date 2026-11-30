@@ -42,6 +42,9 @@ public:
     // Short name for the help popup badge, and its rows.
     virtual std::string help_badge() const { return ""; }
     virtual std::vector<view::widgets::HelpRow> help_rows() const { return {}; }
+    // True while the screen takes typed text; otherwise plain f/x/z/c are
+    // treated as arrow keys (the CardputerZero has no dedicated arrows).
+    virtual bool accepts_text() const { return false; }
     // Called each time the screen becomes the top screen.
     virtual void on_shown() {}
     // Pushes title() to the title bar.

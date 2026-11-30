@@ -22,13 +22,13 @@ is solid. **Out** = doesn't fit the hardware or the app.
 
 | Voyager feature | Decision | Notes |
 |---|---|---|
-| Subscribed / Local / All feeds | **In – M1** | `f` cycles feeds. Anonymous users get Local/All. |
+| Subscribed / Local / All feeds | **In – M1** | `v` switches feeds. Anonymous users get Local/All. |
 | Post sorts (Hot, Active, New, Top Day/Week/…, Controversial, Scaled) | **In – M1** | `o` opens a sort picker. |
 | Community feed | **In – M1** | Opened from a post header, search, or the subscriptions list. |
 | Infinite scrolling | **In – M1** | Auto-fetch the next page near the end of the list. |
 | Compact post layout | **In – M1** | The default and only layout: title, community, score, comment count, age. |
-| Large/card post layout with inline media | **Out** | No room; thumbnails come in M5 instead. |
-| Mark read on scroll / hide read posts | **In – M2** | Needs login. `h` hides read posts. |
+| Large/card post layout with inline media | **Out** | No room; the compact layout shows a 40 px thumbnail instead. |
+| Mark read on scroll / hide read posts | **In – M2** | Needs login. |
 | Hide individual posts | **In – M2** | Lemmy 0.19.4+ `post/hide`. |
 | Saved posts and comments | **In – M2** | Also shown as a feed. |
 | Favourite communities | **Later – M5** | Stored locally, pinned at the top of the subscriptions list. |
@@ -43,7 +43,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Post detail (title, body, link) | **In – M1** | Body is rendered as plain text with light markdown (bold, italics, lists, links, quotes, code). |
 | Threaded comments | **In – M1** | Indented by depth (capped visually at ~4 levels), lazy-load "more replies". |
 | Comment sort (Hot, Top, New, Old, Controversial) | **In – M1** | |
-| Collapse comment threads | **In – M1** | `c` toggles. |
+| Collapse comment threads | **In – M1** | `e` toggles. |
 | Single comment thread context view | **In – M4** | Used when opening a reply/mention from the inbox. |
 | Upvote / downvote posts and comments | **In – M2** | `u` / `d`. Respect instances with downvotes disabled. |
 | Reply to posts and comments | **In – M3** | Full-screen text editor using the hardware keyboard. |
@@ -53,8 +53,9 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Edit / delete own posts | **In – M3** | |
 | Highlight new comments since last visit | **Later** | Needs local read-state tracking. |
 | Open links | **Later** | Show the URL and offer a QR code to open it on a phone. |
-| Images and video in posts/comments | **Out** (video) / **Later – M5** (images) | Small JPEG/PNG thumbnails only, via pict-rs `?thumbnail=`. |
-| Image gallery / zoom | **Out** | |
+| Images in posts | **In – M1** | Feed thumbnails, a large image in the post, full-screen viewer. JPEG/PNG decoded on device; pict-rs `?format=jpg&thumbnail=N` converts other formats. |
+| Video, images inside comments/markdown | **Out** (video) / **Later** (inline images) | |
+| Image gallery / zoom | **Partly – M1** | Full-screen viewer with fit / full-width zoom; no multi-image galleries. |
 | Markdown rich editor | **Out** | Plain text editor; markdown typed by hand. |
 | Share post/comment as image | **Out** | |
 | Share link | **Later** | Same QR-code approach as opening links. |
@@ -123,7 +124,8 @@ is solid. **Out** = doesn't fit the hardware or the app.
 
 1. **M1 – Read-only browsing.** ✅ Done (desktop simulator): HTTP client and
    JSON types, instance picker, feed list, sort, post reader, threaded
-   comments, pagination, theme.
+   comments, pagination, theme, images (thumbnails, post image, full-screen
+   viewer), letter arrow keys.
 2. **M2 – Account & interaction.** Login (+2FA), token storage, votes, save,
    subscribe, mark read, hide post, subscriptions list.
 3. **M3 – Writing.** Text editor screen, reply, edit/delete, create text/link
@@ -131,4 +133,4 @@ is solid. **Out** = doesn't fit the hardware or the app.
 4. **M4 – Inbox & people.** Inbox (replies, mentions, PMs), unread badge,
    comment context view, user profile, community sidebar.
 5. **M5 – Polish.** Search, multiple accounts, blocks, keyword filters, NSFW
-   settings, favourites, default feed/sort, image thumbnails.
+   settings, favourites, default feed/sort.

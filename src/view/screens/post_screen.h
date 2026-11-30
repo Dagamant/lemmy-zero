@@ -49,12 +49,16 @@ private:
     void render_trailing_rows();
     void add_message_row(const std::string& message);
     void activate_selected();
+    void load_inline_image();
+    void open_image();
     void toggle_selected();
     void pick_sort();
 
     lemmy::Post post_;
     lemmy::CommentSort sort_;
     std::unique_ptr<view::widgets::SelectableList> list_;
+    lv_obj_t* image_box_{nullptr};  // inside the header item, if the post has an image
+    bool image_requested_{false};
     view::widgets::PickerPopup picker_;
     lemmy::CommentTree tree_;
     std::vector<lemmy::CommentRow> all_rows_;  // display order, from tree_
