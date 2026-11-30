@@ -3,24 +3,32 @@
   "package_name": "lemmy-zero",
   "version": "0.6.0",
   "description": "A keyboard-driven Lemmy client for the CardputerZero",
-
   "store": {
-    "summary": "Browse, vote and comment on Lemmy from your CardputerZero",
-    "description": "Lemmy Zero is a keyboard-first client for Lemmy, the federated link aggregator. Pick an instance, browse its Local and All feeds or a single community, change sorting, and read posts with threaded, collapsible comments on the CardputerZero's 320x170 screen. Logging in, voting and replying are coming next.",
-    "categories": ["Lifestyle"],
+    "summary": "Browse, vote, post and message on Lemmy from your CardputerZero",
+    "description": "Lemmy Zero is a keyboard-first client for Lemmy, the federated link aggregator, built for the CardputerZero's 320x170 screen. Browse any instance's Subscribed, Local and All feeds or a single community, read threaded comments, and view images full screen. Log in (with 2FA, several accounts) to vote, save, join communities, reply, and create text, link and image posts using pictures stored on the device. An inbox with an unread badge covers replies, mentions and private messages. Also: profiles, community info, search, blocks, keyword and website filters, NSFW settings and favourite communities.",
+    "categories": [
+      "Lifestyle"
+    ],
     "screenshots": [
       "screenshot/lemmy-zero-feed.png",
       "screenshot/lemmy-zero-post.png",
       "screenshot/lemmy-zero-viewer.png",
       "screenshot/lemmy-zero-comments.png",
-      "screenshot/lemmy-zero-instance.png",
-      "screenshot/lemmy-zero-votes.png",
+      "screenshot/lemmy-zero-composer.png",
+      "screenshot/lemmy-zero-picker.png",
+      "screenshot/lemmy-zero-inbox.png",
+      "screenshot/lemmy-zero-profile.png",
+      "screenshot/lemmy-zero-search.png",
+      "screenshot/lemmy-zero-settings.png",
       "screenshot/lemmy-zero-login.png"
     ],
     "icon": "store/icon.png",
     "license": "MIT",
     "source_repo": "https://github.com/Dagamant/lemmy-zero",
-    "author": { "github": "Dagamant", "display_name": "Dagamant" },
+    "author": {
+      "github": "Dagamant",
+      "display_name": "Dagamant"
+    },
     "share_code": "LMZ0",
     "permissions": {
       "camera": false,
