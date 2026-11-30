@@ -12,6 +12,7 @@
 #include "image_loader.h"
 #include "lvgl.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -19,13 +20,15 @@ namespace view::widgets {
 
 struct ImageBoxOptions {
     lemmy::image::Fit fit = lemmy::image::Fit::Cover;
-    // Contain only: once loaded, shrink the box to the image's size.
+    // Once loaded, set the box to the image's size (Contain and Width).
     bool shrink_to_image = false;
     // Shown when the image can't be loaded ("" keeps the empty frame).
     bool show_errors = true;
     // Decode box; 0 uses the box's content size.
     int decode_width = 0;
     int decode_height = 0;
+    // Called after the image is shown (and the box resized, if asked).
+    std::function<void(lv_obj_t* box)> on_loaded;
 };
 
 // Creates the box with a fixed outer size.

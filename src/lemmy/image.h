@@ -25,6 +25,8 @@ struct Bitmap {
 enum class Fit {
     Contain,  // whole image visible inside the box, aspect kept
     Cover,    // box filled, aspect kept, overflow cropped from the center
+    Width,    // as wide as the box (small images enlarged up to 4x), aspect
+              // kept, but no taller than the box
 };
 
 // Decodes JPEG or PNG (detected from the data, not the URL). Large JPEGs are
@@ -33,8 +35,8 @@ enum class Fit {
 // `error` for unsupported or corrupt data.
 Bitmap decode(const std::string& data, int max_width, int max_height, Fit fit, std::string& error);
 
-// Box-filter resize to fit (Contain) or fill (Cover) the given box. Never
-// enlarges images.
+// Box-filter resize to fit (Contain) or fill (Cover) the given box. Only
+// Fit::Width enlarges.
 Bitmap resize(const Bitmap& source, int box_width, int box_height, Fit fit);
 
 // True if the URL looks like an image Lemmy can serve or we can decode.

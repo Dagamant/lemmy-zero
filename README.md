@@ -49,10 +49,11 @@ letters type normally.
 
 | Key | Feed | Post | Image |
 |---|---|---|---|
-| `f` `x` / `j` `k` | Move | Move; scrolls through long text first | Scroll (full width) |
+| `f` `x` / `j` `k` | Move | Move; scrolls through long text first | Pan up / down |
 | `Space` / `b` | Page down / up | Page down / up | Page down / up |
-| `Enter` / `c` | Open post | On the post: show image, then open it full screen. On a comment: collapse, or load more replies | Fit screen / full width |
-| `Esc` / `z` | Back (hold `Esc` on the first screen to exit) | Back | Back |
+| `Enter` / `c` | Open post | On the post: show image, then open it full screen. On a comment: collapse, or load more replies | `Enter`: full width → full size → fit. `c`: pan right |
+| `Esc` / `z` | Back (hold `Esc` on the first screen to exit) | Back | `Esc`: back. `z`: pan left |
+| `p` | View the post's image full screen | View the image full screen | |
 | `o` | Sort posts | Sort comments | |
 | `v` | Feed: Local / All | | |
 | `h` | Open the post's community | | |
@@ -65,8 +66,12 @@ letters type normally.
 ### Images
 
 Posts with an image or a link preview show a thumbnail in the feed and a
-larger image at the top of the post; press `Enter` on the post for a
-full-screen viewer. JPEG and PNG are decoded on the device. Images hosted by
+larger image at the top of the post. Press `p` (in the feed or a post), or
+`Enter` on the post, for the full-screen viewer. It opens at full screen
+width (tall images scroll); `Enter` switches to full size, the image's own
+pixels (up to 2048 px), where `f` `x` `z` `c` pan in all four directions, and
+then to fit, the whole image on screen. In the viewer only `Esc` goes back,
+since `z` pans left. JPEG and PNG are decoded on the device. Images hosted by
 Lemmy (pict-rs) are requested pre-sized as JPEG, which also covers WebP, AVIF
 and GIF (first frame). NSFW images stay hidden until you press `Enter` on the
 post.
