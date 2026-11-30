@@ -44,7 +44,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Threaded comments | **In – M1** | Indented by depth (capped visually at ~4 levels), lazy-load "more replies". |
 | Comment sort (Hot, Top, New, Old, Controversial) | **In – M1** | |
 | Collapse comment threads | **In – M1** | `e` toggles. |
-| Single comment thread context view | **In – M4** | Used when opening a reply/mention from the inbox. |
+| Single comment thread context view | **In – M4** | Opening a reply/mention from the inbox, or a comment from a profile, shows just that thread with the comment selected; "show all comments" switches to the full post. |
 | Upvote / downvote posts and comments | **In – M2** | `u` / `d`. Respect instances with downvotes disabled. |
 | Reply to posts and comments | **In – M3** | `r`. Full-screen text editor using the hardware keyboard. |
 | Edit / delete own comments | **In – M3** | `m` on the comment. Delete asks first. |
@@ -66,8 +66,8 @@ is solid. **Out** = doesn't fit the hardware or the app.
 |---|---|---|
 | Subscribe / unsubscribe | **In – M2** | `m` in a community feed or the subscriptions list. |
 | Subscriptions list | **In – M2** | Alphabetical. Type-to-filter is not done (plain letters are arrow keys). |
-| Community sidebar / info | **In – M4** | Description, subscriber count, moderators. |
-| User profiles (posts, comments, score) | **In – M4** | |
+| Community sidebar / info | **In – M4** | `h`. Description, member/active/post/comment counts, moderators (open their profiles), join/leave. |
+| User profiles (posts, comments, score) | **In – M4** | Name, bio, post/comment counts, moderated communities, newest posts and comments (filterable). Lemmy 0.19 no longer reports a total score. |
 | Block users / communities / instances | **In – M5** | From the post/comment action menu and a settings list. |
 | User tags (local notes on users) | **Later** | |
 
@@ -75,9 +75,9 @@ is solid. **Out** = doesn't fit the hardware or the app.
 
 | Voyager feature | Decision | Notes |
 |---|---|---|
-| Replies, mentions | **In – M4** | Combined inbox list, mark read. |
-| Private messages | **In – M4** | Conversation list and simple thread view, send replies. |
-| Unread count | **In – M4** | Badge in the title bar, polled every few minutes while the app is open. |
+| Replies, mentions | **In – M4** | `i`. Combined inbox list with filters, unread only, mark read/unread, mark all read, reply and vote in place. |
+| Private messages | **In – M4** | Messages appear in the inbox; a conversation view per person (built from the newest 200 messages) to read and send. Message anyone from their profile or the post menu. |
+| Unread count | **In – M4** | Envelope badge in the title bar, polled every 3 minutes while the app is open and refreshed when the inbox opens. |
 | Push notifications | **Out** | No background service. |
 
 ## Accounts
@@ -130,7 +130,8 @@ is solid. **Out** = doesn't fit the hardware or the app.
    subscribe, mark read, hide post, subscriptions list.
 3. **M3 – Writing.** ✅ Done: Text editor screen, reply, edit/delete, create
    text/link/image posts with an on-device image picker.
-4. **M4 – Inbox & people.** Inbox (replies, mentions, PMs), unread badge,
-   comment context view, user profile, community sidebar.
+4. **M4 – Inbox & people.** ✅ Done: Inbox (replies, mentions, PMs) with
+   filters and mark read, unread badge, single-thread view, conversations,
+   user profiles, community info.
 5. **M5 – Polish.** Search, multiple accounts, blocks, keyword filters, NSFW
    settings, favourites, default feed/sort.

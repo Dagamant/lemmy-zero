@@ -8,11 +8,15 @@
 #include "image.h"
 #include "image_box.h"
 #include "image_screen.h"
+#include "community_info_screen.h"
+#include "conversation_screen.h"
 #include "post_composer_screen.h"
+#include "profile_screen.h"
 #include "text_composer_screen.h"
 #include "text.h"
 
 #include <algorithm>
+#include <functional>
 
 namespace screen {
 namespace {
@@ -71,12 +75,27 @@ PostScreen::PostScreen(Host& host,
                        viewmodel::BaseViewModel& view_model,
                        app::AssetManager& assets,
                        lemmy::Post post,
-                       actions::ApplyPost on_post_changed)
+                       actions::ApplyPost on_post_changed,
+                       std::optional<lemmy::Comment> focus)
     : BaseScreen(host, view_model, assets),
       post_(std::move(post)),
       on_post_changed_(std::move(on_post_changed)),
       sort_(view_model.settings().comment_sort) {
+    if (focus) {
+        context_root_ = focus->root_id();
+        focus_id_ = focus->id;
+        focus_depth_ = focus->depth();
+        focus_pending_ = true;
+    }
     init();
+}
+
+std::unique_ptr<PostScreen> PostScreen::for_comment(Host& host,
+                                                    viewmodel::BaseViewModel& view_model,
+                                                    app::AssetManager& assets,
+                                                    lemmy::Post post,
+                                                    const lemmy::Comment& focus) {
+    return std::make_unique<PostScreen>(host, view_model, assets, std::move(post), nullptr, focus);
 }
 
 std::string PostScreen::title() const {
@@ -90,7 +109,8 @@ std::vector<view::widgets::HelpRow> PostScreen::help_rows() const {
         {"Enter / c", "Open image, collapse, more replies"},
         {"u  d", "Upvote / downvote"},
         {"s  r", "Save / reply"},
-        {"m", "More: reply, edit, delete"},
+        {"m", "More: reply, edit, delete, profile, message"},
+        {"h", "Community info"},
         {"e", "Collapse / expand thread"},
         {"p  o", "View image / sort comments"},
         {"g  t", "Refresh / light-dark"},
@@ -166,6 +186,10 @@ void PostScreen::load_inline_image() {
     options.shrink_to_image = true;
     options.decode_width = lv_obj_get_width(image_box_) - 2;
     options.decode_height = kInlineImageHeight;
+    // The header grows when the image arrives; keep a selected comment in view.
+    options.on_loaded = guarded([this](lv_obj_t*) {
+        if (list_->selected() > 0) list_->reveal_selected();
+    });
     view::widgets::image_box_set_message(image_box_, "Loading image…");
     view::widgets::image_box_load(image_box_, host().images(), post_image_urls(post_, kInlineImageRequest),
                                   options);
@@ -369,29 +393,50 @@ void PostScreen::rebuild_all() {
 }
 
 void PostScreen::open_actions_menu() {
-    if (!actions::require_login(host(), "reply or edit")) return;
     const auto me = host().site().me.id;
+    const bool logged_in = host().logged_in();
     const auto* comment = selected_comment();
     const bool on_post = list_->selected() == 0;
     if (!on_post && !comment) return;
-    const bool own = on_post ? post_.creator.id == me : comment->creator.id == me;
+    const auto author = on_post ? post_.creator : comment->creator;
+    const bool own = logged_in && author.id == me;
     const bool deleted = on_post ? post_.deleted : comment->deleted;
-
-    std::vector<std::string> options = {"Reply"};
-    if (own && !deleted) {
-        options.push_back(on_post ? "Edit post" : "Edit comment");
-        options.push_back(on_post ? "Delete post" : "Delete comment");
-    }
     const auto snapshot = comment ? std::optional<lemmy::Comment>(*comment) : std::nullopt;
-    picker_.open(on_post ? "Post" : "Comment", options, 0, [this, on_post, snapshot](int choice) {
-        if (choice == 0) {
-            reply_to_selected();
-        } else if (choice == 1) {
-            on_post ? edit_post() : edit_comment(*snapshot);
-        } else if (choice == 2) {
-            on_post ? delete_post() : delete_comment(*snapshot);
-        }
+
+    // Labels and actions, built together so they stay in step.
+    std::vector<std::string> options;
+    std::vector<std::function<void()>> actions;
+    auto add = [&options, &actions](std::string label, std::function<void()> action) {
+        options.push_back(std::move(label));
+        actions.push_back(std::move(action));
+    };
+    add("Reply", [this] { reply_to_selected(); });
+    if (own && !deleted) {
+        add(on_post ? "Edit post" : "Edit comment",
+            [this, on_post, snapshot] { on_post ? edit_post() : edit_comment(*snapshot); });
+        add(on_post ? "Delete post" : "Delete comment",
+            [this, on_post, snapshot] { on_post ? delete_post() : delete_comment(*snapshot); });
+    }
+    add(own ? "My profile" : "Author's profile", [this, author] { open_profile(author); });
+    if (logged_in && !own) add("Message author", [this, author] { message_person(author); });
+    add("Community info", [this] { open_community_info(); });
+
+    picker_.open((on_post ? "Post by " : "Comment by ") + author.name, options, 0, [actions](int choice) {
+        if (choice >= 0 && choice < static_cast<int>(actions.size())) actions[static_cast<size_t>(choice)]();
     });
+}
+
+void PostScreen::open_profile(const lemmy::Person& person) {
+    host().push(std::make_unique<ProfileScreen>(host(), view_model(), assets(), person));
+}
+
+void PostScreen::message_person(const lemmy::Person& person) {
+    if (!actions::require_login(host(), "send messages")) return;
+    host().push(std::make_unique<ConversationScreen>(host(), view_model(), assets(), person));
+}
+
+void PostScreen::open_community_info() {
+    host().push(std::make_unique<CommunityInfoScreen>(host(), view_model(), assets(), post_.community));
 }
 
 void PostScreen::reload_comments() {
@@ -421,8 +466,10 @@ void PostScreen::load_comment_page() {
 
     const auto generation = generation_;
     const int page = next_page_;
+    // A single thread is fetched in one go, deep enough to reach the focus.
+    const int max_depth = context_root_ ? std::max(kMaxDepth, focus_depth_ + 2) : kMaxDepth;
     client->list_comments(
-        post_.id, sort_, std::nullopt, kMaxDepth, page, kCommentPageSize,
+        post_.id, sort_, context_root_, max_depth, page, context_root_ ? 200 : kCommentPageSize,
         guarded([this, generation, page](lemmy::Result<std::vector<lemmy::Comment>> result) {
             if (generation != generation_) return;
             loading_ = false;
@@ -437,7 +484,7 @@ void PostScreen::load_comment_page() {
             const size_t before = tree_.size();
             tree_.add(std::move(comments));
             // A full page that added something new means there may be more.
-            has_more_pages_ = received >= static_cast<size_t>(kCommentPageSize) &&
+            has_more_pages_ = !context_root_ && received >= static_cast<size_t>(kCommentPageSize) &&
                               tree_.size() > before;
             next_page_ = page + 1;
             message_ = tree_.empty() ? "No comments yet." : "";
@@ -445,6 +492,11 @@ void PostScreen::load_comment_page() {
             const int selected = list_->selected();
             if (selected > 0 && selected - 1 < static_cast<int>(rows_.size())) {
                 keep = rows_[static_cast<size_t>(selected - 1)].comment_id;
+            }
+            if (focus_pending_) {
+                focus_pending_ = false;
+                keep = focus_id_;
+                if (focus_id_ && !tree_.find(*focus_id_)) host().toast("That comment was not found", ToastKind::Warning);
             }
             rebuild_rows(keep);
         }));
@@ -483,6 +535,13 @@ void PostScreen::rebuild_rows(std::optional<int64_t> keep_selected) {
     rows_.clear();
     all_rows_ = tree_.rows();
     rendered_ = 0;
+    if (context_root_) {
+        auto& styles = view::Styles::get();
+        auto* item = list_->add_item();
+        add_label(item, "Single comment thread · Enter: show all comments", styles.fonts().meta_bold,
+                  styles.accent());
+        rows_.push_back({Row::Kind::AllComments, 0});
+    }
 
     // Render enough to include the comment that should stay selected.
     size_t needed = kRenderBatch;
@@ -594,6 +653,11 @@ void PostScreen::activate_selected() {
         case Row::Kind::LoadMore:
             load_comment_page();
             break;
+        case Row::Kind::AllComments:
+            context_root_.reset();
+            focus_pending_ = false;
+            reload_comments();
+            break;
         case Row::Kind::Message:
             break;
     }
@@ -659,6 +723,9 @@ bool PostScreen::handle_key(uint32_t key) {
             return true;
         case 'm':
             open_actions_menu();
+            return true;
+        case 'h':
+            open_community_info();
             return true;
         case 'p':
             if (image_box_) {

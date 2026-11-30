@@ -56,6 +56,8 @@ public:
                std::function<void(const lemmy::Error*)> done) override;
     void logout() override;
     lemmy::ImageLoader& images() override { return *images_; }
+    void refresh_unread() override;
+    void adjust_unread(int delta) override;
     void save_settings() override;
     void toast(const std::string& message, screen::ToastKind kind) override;
 
@@ -69,6 +71,8 @@ private:
     static void flush_cb(void* user_data);
     void flush();
     void show_top();
+    static void unread_timer_cb(lv_timer_t* timer);
+    static void refresh_unread_cb(void* user_data);
 
     viewmodel::BaseViewModel& view_model_;
     AssetManager& assets_;
@@ -83,6 +87,8 @@ private:
     std::vector<std::unique_ptr<screen::BaseScreen>> stack_;
     std::vector<std::function<void()>> pending_ops_;
     bool flush_scheduled_{false};
+    lv_timer_t* unread_timer_{nullptr};
+    bool unread_in_flight_{false};
 };
 
 } // namespace app

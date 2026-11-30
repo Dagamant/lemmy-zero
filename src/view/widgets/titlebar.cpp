@@ -14,6 +14,7 @@
 #include "asset_manager.h"
 #include "bindings.h"
 #include "device_status.h"
+#include "styles.h"
 #include "theme.h"
 #include "ui_const.h"
 
@@ -98,6 +99,7 @@ void TitleBar::build() {
     reactive::bind_theme(core_obj_, view_model_.dark_mode_subject(), reactive::ThemeRole::Bar);
 
     auto* title = lv_label_create(core_obj_);
+    title_label_ = title;
     lv_label_bind_text(title, view_model_.title_subject(), nullptr);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     lv_obj_set_width(title, 182);
@@ -109,7 +111,8 @@ void TitleBar::build() {
 
     auto* status = lv_obj_create(core_obj_);
     lv_obj_remove_style_all(status);
-    lv_obj_set_size(status, 128, LV_PCT(100));
+    status_ = status;
+    lv_obj_set_size(status, LV_SIZE_CONTENT, LV_PCT(100));
     lv_obj_align(status, LV_ALIGN_RIGHT_MID, -4, 0);
     lv_obj_set_flex_flow(status, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(status, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -125,6 +128,15 @@ void TitleBar::build() {
     if (!status_font) {
         status_font = &lv_font_montserrat_14;
     }
+    unread_icon_label_ = lv_label_create(status);
+    lv_obj_set_style_text_font(unread_icon_label_, icon_font, 0);
+    lv_label_set_text(unread_icon_label_, ICON_ENVELOPE);
+    unread_count_label_ = lv_label_create(status);
+    lv_obj_set_style_text_font(unread_count_label_, status_font, 0);
+    lv_obj_set_style_pad_right(unread_count_label_, 3, 0);
+    for (auto* label : {unread_icon_label_, unread_count_label_}) {
+        lv_obj_add_style(label, view::Styles::get().accent(), 0);
+    }
     wifi_label_ = lv_label_create(status);
     configure_label(wifi_label_, view_model_.dark_mode_subject(), icon_font, 16);
     ethernet_label_ = lv_label_create(status);
@@ -138,6 +150,7 @@ void TitleBar::build() {
 
     refresh_time();
     refresh_device_status();
+    lv_subject_add_observer_obj(view_model_.unread_subject(), unread_changed_cb, core_obj_, this);
     refresh_timer_ = lv_timer_create(refresh_timer_cb, 1000, this);
 }
 
@@ -172,6 +185,32 @@ void TitleBar::refresh_device_status() {
         std::snprintf(percent.data(), percent.size(), "%d%%", std::clamp(status.battery_percent, 0, 100));
         lv_label_set_text(battery_percent_label_, percent.data());
     }
+    relayout();
+}
+
+void TitleBar::refresh_unread() {
+    const int32_t unread = view_model_.unread();
+    set_visible(unread_icon_label_, unread > 0);
+    set_visible(unread_count_label_, unread > 0);
+    if (unread > 0) {
+        std::array<char, 8> text{};
+        std::snprintf(text.data(), text.size(), unread > 99 ? "99+" : "%d", static_cast<int>(unread));
+        lv_label_set_text(unread_count_label_, text.data());
+    }
+    relayout();
+}
+
+void TitleBar::unread_changed_cb(lv_observer_t* observer, lv_subject_t*) {
+    if (auto* title_bar = static_cast<TitleBar*>(lv_observer_get_user_data(observer))) {
+        title_bar->refresh_unread();
+    }
+}
+
+void TitleBar::relayout() {
+    if (!status_ || !title_label_) return;
+    lv_obj_update_layout(status_);
+    const int32_t available = lv_obj_get_width(core_obj_) - lv_obj_get_width(status_) - 6 - 4 - 4;
+    lv_obj_set_width(title_label_, std::max<int32_t>(available, 60));
 }
 
 void TitleBar::refresh_timer_cb(lv_timer_t* timer) {

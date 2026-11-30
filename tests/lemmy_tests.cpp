@@ -252,6 +252,58 @@ void test_images() {
     CHECK_EQ(lemmy::image::sized_url("https://i.imgur.com/x.jpg", 96), std::string("https://i.imgur.com/x.jpg"));
 }
 
+void test_inbox_parsing() {
+    const auto replies = lemmy::parse::replies(R"({"replies":[{"comment_reply":{"id":3,"read":false,
+        "published":"2026-01-01T00:00:00Z"},"comment":{"id":9,"post_id":5,"path":"0.4.9","content":"hi"},
+        "creator":{"id":2,"name":"ada"},"post":{"id":5,"name":"Post title"},
+        "community":{"id":1,"name":"linux"},"recipient":{"id":7,"name":"demo"},"counts":{"score":2}}]})");
+    CHECK_EQ(replies.size(), size_t{1});
+    CHECK(replies[0].kind == lemmy::InboxKind::Reply);
+    CHECK_EQ(replies[0].id, int64_t{3});
+    CHECK(!replies[0].read);
+    CHECK_EQ(replies[0].creator.name, std::string("ada"));
+    CHECK_EQ(replies[0].comment.post_name, std::string("Post title"));
+    CHECK_EQ(replies[0].comment.community.name, std::string("linux"));
+    CHECK_EQ(replies[0].comment.root_id(), int64_t{4});
+
+    const auto mentions = lemmy::parse::mentions(R"({"mentions":[{"person_mention":{"id":8,"read":true},
+        "comment":{"id":10,"path":"0.10","published":"2026-01-02T00:00:00Z"},"creator":{"id":3,"name":"kat"}}]})");
+    CHECK(mentions[0].kind == lemmy::InboxKind::Mention);
+    CHECK(mentions[0].read);
+    CHECK_EQ(mentions[0].published, std::string("2026-01-02T00:00:00Z"));
+    CHECK_EQ(mentions[0].comment.root_id(), int64_t{10});
+
+    const auto pms = lemmy::parse::private_messages(R"({"private_messages":[{"private_message":{"id":4,
+        "content":"hello","read":false,"deleted":false,"published":"2026-01-03T00:00:00Z"},
+        "creator":{"id":2,"name":"ada"},"recipient":{"id":7,"name":"demo"}}]})");
+    CHECK(pms[0].kind == lemmy::InboxKind::Message);
+    CHECK_EQ(pms[0].content, std::string("hello"));
+    CHECK_EQ(pms[0].recipient.id, int64_t{7});
+
+    const auto counts = lemmy::parse::unread_counts(R"({"replies":2,"mentions":1,"private_messages":3})");
+    CHECK_EQ(counts.total(), int64_t{6});
+
+    const auto person = lemmy::parse::person_details(R"({"person_view":{"person":{"id":2,"name":"ada",
+        "bio":"Hi there","published":"2020-01-01T00:00:00Z"},"counts":{"post_count":4,"comment_count":12}},
+        "posts":[{"post":{"id":1,"name":"P"},"creator":{"id":2,"name":"ada"},"community":{"id":1,"name":"c"},"counts":{}}],
+        "comments":[{"comment":{"id":5,"path":"0.5"},"creator":{"id":2,"name":"ada"},"post":{"id":1,"name":"P"},"counts":{}}],
+        "moderates":[{"community":{"id":1,"name":"c"},"moderator":{"id":2,"name":"ada"}}]})");
+    CHECK_EQ(person.person.name, std::string("ada"));
+    CHECK_EQ(person.bio, std::string("Hi there"));
+    CHECK_EQ(person.comment_count, int64_t{12});
+    CHECK_EQ(person.posts.size(), size_t{1});
+    CHECK_EQ(person.comments[0].post_name, std::string("P"));
+    CHECK_EQ(person.moderates[0].name, std::string("c"));
+
+    const auto community = lemmy::parse::community_details(R"({"community_view":{"community":{"id":1,"name":"c",
+        "description":"About"},"subscribed":"Subscribed","counts":{"subscribers":50,"posts":7,"comments":30,
+        "users_active_month":9}},"moderators":[{"community":{"id":1},"moderator":{"id":2,"name":"ada"}}]})");
+    CHECK_EQ(community.community.subscribers, int64_t{50});
+    CHECK(community.community.subscribed == lemmy::SubscribedState::Subscribed);
+    CHECK_EQ(community.users_active_month, int64_t{9});
+    CHECK_EQ(community.moderators.size(), size_t{1});
+}
+
 void test_upload_parsing() {
     const auto up = lemmy::parse::upload(R"({"msg":"ok","files":[{"file":"abc.jpeg","delete_token":"t1"}]})",
                                          "https://lemmy.example/");
@@ -348,6 +400,7 @@ int main() {
     test_images();
     test_account_parsing();
     test_upload_parsing();
+    test_inbox_parsing();
     test_comment_tree_update();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;

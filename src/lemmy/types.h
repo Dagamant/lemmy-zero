@@ -104,9 +104,14 @@ struct Comment {
     int64_t child_count{};
     int my_vote{};
     bool saved{};
+    // Filled when the response includes them (inbox, profiles).
+    std::string post_name;
+    Community community;
 
     int depth() const;         // 0 for top-level comments
     std::optional<int64_t> parent_id() const;
+    // The top-level comment of this comment's thread (itself if top-level).
+    int64_t root_id() const;
 };
 
 struct Site {
@@ -121,6 +126,52 @@ struct Site {
     // True if the server version is at least major.minor.patch. Unknown or
     // unparsable versions count as new enough.
     bool version_at_least(int major, int minor, int patch) const;
+};
+
+// Inbox entries. `id` is the comment_reply / person_mention / private
+// message id, which is what the mark-as-read calls take.
+enum class InboxKind { Reply, Mention, Message };
+
+struct InboxItem {
+    InboxKind kind{InboxKind::Reply};
+    int64_t id{};
+    bool read{};
+    std::string published;
+    Person creator;            // who wrote the comment or message
+    Comment comment;           // Reply / Mention
+    // Message only.
+    Person recipient;
+    std::string content;
+    bool deleted{};
+};
+
+struct UnreadCounts {
+    int64_t replies{};
+    int64_t mentions{};
+    int64_t messages{};
+    int64_t total() const { return replies + mentions + messages; }
+};
+
+// GET /user: a profile and one page of its posts and comments.
+struct PersonDetails {
+    Person person;
+    std::string bio;           // markdown
+    std::string published;
+    int64_t post_count{};
+    int64_t comment_count{};
+    std::vector<Post> posts;
+    std::vector<Comment> comments;
+    std::vector<Community> moderates;
+};
+
+// GET /community: sidebar info.
+struct CommunityDetails {
+    Community community;       // includes subscribers and subscribed
+    int64_t posts{};
+    int64_t comments{};
+    int64_t users_active_month{};
+    std::string published;
+    std::vector<Person> moderators;
 };
 
 struct LoginResponse {

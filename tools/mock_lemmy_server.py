@@ -6,7 +6,9 @@ Serves made-up sample data for the read-only endpoints the app uses in M1:
 Lemmy 0.19 JSON shapes. Comments and posts can be written, edited and
 deleted, and images uploaded to /pictrs/image. Accounts: log in as "demo" / "password", or
 "twofa" / "password" with 2FA code 123456. Votes, saves, read marks, hidden
-posts and subscriptions are kept in memory per user. Also serves generated sample images under
+posts and subscriptions are kept in memory per user. "demo" has a seeded
+inbox (replies, a mention, private messages); profiles (/user), community
+info (/community) and sending messages work too. Also serves generated sample images under
 /pictrs/image/ (needs Pillow), honoring pict-rs' ?format=jpg&thumbnail=N.
 
     python3 tools/mock_lemmy_server.py --port 8536
@@ -262,6 +264,8 @@ def build_comments(posts):
 
 POSTS = build_posts()
 COMMENTS = build_comments(POSTS)
+# ada moderates the first two communities
+MODERATORS = {1: [0, 4], 2: [0]}
 
 
 # ---- accounts and per-user state (in memory) ----
@@ -289,7 +293,94 @@ class UserState:
 
 STATES = {}
 UPLOADS = {}  # name -> (bytes, content type)
-NEXT_IDS = {"post": 2000, "comment": 9000, "upload": 1}
+NEXT_IDS = {"post": 2000, "comment": 9100, "upload": 1, "message": 100}
+
+
+def account_person(name):
+    pid = ACCOUNTS[name][2]
+    return {"id": pid, "name": name, "display_name": None,
+            "actor_id": f"https://{HOST}/u/{name}", "local": True,
+            "bot_account": False, "banned": False, "deleted": False,
+            "published": iso(500000), "bio": "Testing Lemmy Zero on a tiny keyboard."}
+
+
+def make_comment(cid, post_id, creator, content, parent_path="0", minutes_ago=30):
+    return {
+        "comment": {"id": cid, "creator_id": creator["id"], "post_id": post_id, "content": content,
+                    "removed": False, "published": iso(minutes_ago), "deleted": False,
+                    "ap_id": f"https://{HOST}/comment/{cid}", "local": True,
+                    "path": f"{parent_path}.{cid}", "distinguished": False, "language_id": 0},
+        "creator": creator, "post": {}, "community": {},
+        "counts": {"comment_id": cid, "score": 3, "upvotes": 3, "downvotes": 0,
+                   "published": iso(minutes_ago), "child_count": 0},
+        "creator_banned_from_community": False, "banned_from_community": False,
+        "creator_is_moderator": False, "creator_is_admin": False,
+        "subscribed": "NotSubscribed", "saved": False, "creator_blocked": False,
+    }
+
+
+# Inbox records (comment replies, mentions, private messages).
+REPLIES = []   # {id, recipient_id, comment_id, read, published}
+MENTIONS = []  # same shape
+MESSAGES = []  # {id, creator, recipient, content, read, deleted, published}
+BIOS = {100: "Retro hardware, tiny keyboards and too many SD cards.",
+        103: "Photographer. Mostly film, sometimes phones."}
+
+
+def seed_inbox():
+    demo = account_person("demo")
+    own = make_comment(9001, 1002, demo, "I'd want the inbox first, honestly.", minutes_ago=240)
+    own["counts"]["child_count"] = 2
+    r1 = make_comment(9002, 1002, person(0), "Agreed, replies are what I check most.", own["comment"]["path"], 25)
+    r2 = make_comment(9003, 1002, person(3), "Inbox plus votes covers most of what I do.", own["comment"]["path"], 90)
+    mention = make_comment(9004, 1000, person(5), "@demo you should try this on your Cardputer!", minutes_ago=45)
+    for c in (own, r1, r2, mention):
+        COMMENTS.setdefault(c["comment"]["post_id"], []).append(c)
+    for p in POSTS:
+        if p["post"]["id"] in (1000, 1002):
+            p["counts"]["comments"] = len(COMMENTS.get(p["post"]["id"], []))
+    REPLIES.append({"id": 1, "recipient_id": demo["id"], "comment_id": 9002, "read": False, "published": iso(25)})
+    REPLIES.append({"id": 2, "recipient_id": demo["id"], "comment_id": 9003, "read": True, "published": iso(90)})
+    MENTIONS.append({"id": 1, "recipient_id": demo["id"], "comment_id": 9004, "read": False, "published": iso(45)})
+    for i, (creator, recipient, text, ago, read) in enumerate([
+        (person(9), demo, "Welcome to Mock Lemmy! This is an automated message.", 300, False),
+        (person(0), demo, "Hey, saw your comment about the inbox. Are you building a client?", 120, True),
+        (demo, person(0), "Yes! For the Cardputer Zero. It has a tiny keyboard.", 100, True),
+        (person(0), demo, "Nice, let me know when I can test it.", 30, False),
+    ], start=1):
+        MESSAGES.append({"id": i, "creator": creator, "recipient": recipient, "content": text,
+                         "read": read, "deleted": False, "published": iso(ago)})
+
+
+def full_comment(c, user):
+    v = view_comment(c, user)
+    post = find_post(c["comment"]["post_id"])
+    if post:
+        v["post"] = post["post"]
+        v["community"] = post["community"]
+    return v
+
+
+def message_view(m):
+    pm = {k: m[k] for k in ("id", "content", "read", "deleted", "published")}
+    pm.update({"creator_id": m["creator"]["id"], "recipient_id": m["recipient"]["id"],
+               "ap_id": f"https://{HOST}/private_message/{m['id']}", "local": True})
+    return {"private_message": pm, "creator": m["creator"], "recipient": m["recipient"]}
+
+
+def find_person(pid):
+    for name, account in ACCOUNTS.items():
+        if account[2] == pid:
+            return account_person(name)
+    if 100 <= pid < 100 + len(USERS):
+        return person(pid - 100)
+    return None
+
+
+def page_of(items, q, default_limit=20):
+    limit = int(q.get("limit", default_limit))
+    page = int(q.get("page", 1))
+    return items[(page - 1) * limit: page * limit]
 
 
 def new_id(kind):
@@ -355,7 +446,8 @@ def view_comment(c, user):
 def view_community(cid, user):
     c = next(c for c in COMMUNITIES if c[0] == cid)
     return {"community": community(cid), "subscribed": sub_state(user, cid), "blocked": False,
-            "counts": {"community_id": cid, "subscribers": 1000 + cid * 37, "posts": 8, "comments": 90}}
+            "counts": {"community_id": cid, "subscribers": 1000 + cid * 37, "posts": 8, "comments": 90,
+                       "users_active_month": 40 + cid * 3}}
 
 
 def my_user(user):
@@ -481,6 +573,45 @@ class Handler(BaseHTTPRequestHandler):
         user = self.auth_user()
         if user is None or user == "invalid":
             return self.send_json(401, {"error": "not_logged_in"})
+
+        me_id = ACCOUNTS[user.name][2]
+
+        if path in ("/api/v3/comment/mark_as_read", "/api/v3/user/mention/mark_as_read"):
+            records, key, out_key = (REPLIES, "comment_reply_id", "comment_reply_view") if "comment" in path \
+                else (MENTIONS, "person_mention_id", "person_mention_view")
+            rec = next((r for r in records if r["id"] == int(body.get(key, 0)) and r["recipient_id"] == me_id), None)
+            if not rec:
+                return self.send_json(404, {"error": "couldnt_update_comment_reply"})
+            rec["read"] = bool(body.get("read"))
+            return self.send_json(200, {out_key: {}})
+
+        if path == "/api/v3/private_message/mark_as_read":
+            msg = next((m for m in MESSAGES if m["id"] == int(body.get("private_message_id", 0))
+                        and m["recipient"]["id"] == me_id), None)
+            if not msg:
+                return self.send_json(404, {"error": "couldnt_update_private_message"})
+            msg["read"] = bool(body.get("read"))
+            return self.send_json(200, {"private_message_view": message_view(msg)})
+
+        if path == "/api/v3/user/mark_all_as_read":
+            for r in REPLIES + MENTIONS:
+                if r["recipient_id"] == me_id:
+                    r["read"] = True
+            for m in MESSAGES:
+                if m["recipient"]["id"] == me_id:
+                    m["read"] = True
+            return self.send_json(200, {"replies": []})
+
+        if path == "/api/v3/private_message" and self.command == "POST":
+            recipient = find_person(int(body.get("recipient_id", 0)))
+            if not recipient:
+                return self.send_json(404, {"error": "couldnt_find_person"})
+            if not body.get("content", "").strip():
+                return self.send_json(400, {"error": "couldnt_create_private_message"})
+            msg = {"id": new_id("message"), "creator": account_person(user.name), "recipient": recipient,
+                   "content": body["content"], "read": False, "deleted": False, "published": iso(0)}
+            MESSAGES.append(msg)
+            return self.send_json(200, {"private_message_view": message_view(msg)})
 
         if path == "/api/v3/user/logout":
             REVOKED.add(self.headers["Authorization"][7:])
@@ -681,6 +812,73 @@ class Handler(BaseHTTPRequestHandler):
                 site["my_user"] = my_user(user)
             return self.send_json(200, site)
 
+        if path in ("/api/v3/user/replies", "/api/v3/user/mention", "/api/v3/private_message/list",
+                    "/api/v3/user/unread_count"):
+            if not user:
+                return self.send_json(400, {"error": "not_logged_in"})
+            me_id = ACCOUNTS[user.name][2]
+            me = account_person(user.name)
+            unread_only = q.get("unread_only") == "true"
+            if path == "/api/v3/user/unread_count":
+                return self.send_json(200, {
+                    "replies": sum(1 for r in REPLIES if r["recipient_id"] == me_id and not r["read"]),
+                    "mentions": sum(1 for r in MENTIONS if r["recipient_id"] == me_id and not r["read"]),
+                    "private_messages": sum(1 for m in MESSAGES if m["recipient"]["id"] == me_id and not m["read"])})
+            if path == "/api/v3/private_message/list":
+                msgs = [m for m in MESSAGES if me_id in (m["creator"]["id"], m["recipient"]["id"])]
+                if unread_only:
+                    msgs = [m for m in msgs if m["recipient"]["id"] == me_id and not m["read"]]
+                msgs = sorted(msgs, key=lambda m: m["published"], reverse=True)
+                return self.send_json(200, {"private_messages": [message_view(m) for m in page_of(msgs, q)]})
+            is_reply = path.endswith("replies")
+            records = [r for r in (REPLIES if is_reply else MENTIONS)
+                       if r["recipient_id"] == me_id and (not unread_only or not r["read"])]
+            records = sorted(records, key=lambda r: r["published"], reverse=True)
+            out = []
+            for r in page_of(records, q):
+                v = full_comment(find_comment(r["comment_id"]), user)
+                v["comment_reply" if is_reply else "person_mention"] = dict(r)
+                v["recipient"] = me
+                out.append(v)
+            return self.send_json(200, {"replies" if is_reply else "mentions": out})
+
+        if path == "/api/v3/user":
+            target = None
+            if q.get("person_id"):
+                target = find_person(int(q["person_id"]))
+            elif q.get("username"):
+                name = q["username"].split("@")[0]
+                target = account_person(name) if name in ACCOUNTS else (
+                    person(USERS.index(name)) if name in USERS else None)
+            if not target:
+                return self.send_json(404, {"error": "couldnt_find_person"})
+            tid = target["id"]
+            posts = [p for p in POSTS if p["creator"]["id"] == tid and not p["post"]["deleted"]]
+            posts = sorted(posts, key=lambda p: p["post"]["published"], reverse=True)
+            comments = [c for cs in COMMENTS.values() for c in cs if c["creator"]["id"] == tid]
+            comments = sorted(comments, key=lambda c: c["comment"]["published"], reverse=True)
+            info = dict(target)
+            info["bio"] = target.get("bio") or BIOS.get(tid)
+            return self.send_json(200, {
+                "person_view": {"person": info, "counts": {"person_id": tid, "post_count": len(posts),
+                                                           "comment_count": len(comments)}},
+                "posts": [view_post(p, user) for p in page_of(posts, q)],
+                "comments": [full_comment(c, user) for c in page_of(comments, q)],
+                "moderates": [{"community": community(cid), "moderator": target}
+                              for cid, mods in MODERATORS.items() if tid - 100 in mods],
+            })
+
+        if path == "/api/v3/community":
+            cid = int(q["id"]) if q.get("id") else next(
+                (c[0] for c in COMMUNITIES if c[1] == q.get("name", "").split("@")[0]), 0)
+            if not any(c[0] == cid for c in COMMUNITIES):
+                return self.send_json(404, {"error": "couldnt_find_community"})
+            return self.send_json(200, {
+                "community_view": view_community(cid, user),
+                "moderators": [{"community": community(cid), "moderator": person(i)}
+                               for i in MODERATORS.get(cid, [])],
+                "discussion_languages": []})
+
         if path == "/api/v3/community/list":
             if q.get("type_") == "Subscribed":
                 if not user:
@@ -755,6 +953,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         print("mock-lemmy:", fmt % args)
+
+
+seed_inbox()
 
 
 def main():

@@ -13,6 +13,9 @@
 #include "post_composer_screen.h"
 #include "post_screen.h"
 #include "styles.h"
+#include "community_info_screen.h"
+#include "inbox_screen.h"
+#include "profile_screen.h"
 #include "subscriptions_screen.h"
 #include "text.h"
 
@@ -131,12 +134,14 @@ std::vector<view::widgets::HelpRow> FeedScreen::help_rows() const {
     switch (kind_) {
         case Kind::Main:
             rows.push_back({"o  v", "Sort / feed"});
-            rows.push_back({"h  i", "Open community / instance"});
-            rows.push_back({"a", "Account, saved, subscriptions"});
+            rows.push_back({"h", "Open the post's community"});
+            rows.push_back({"i", "Inbox (logged in) / switch instance"});
+            rows.push_back({"a", "Account: inbox, profile, saved, more"});
             break;
         case Kind::Community:
             rows.push_back({"o", "Sort"});
-            rows.push_back({"m", "Join / leave community"});
+            rows.push_back({"m  h", "Join / leave, community info"});
+            rows.push_back({"i", "Inbox"});
             rows.push_back({"Esc / z", "Back"});
             break;
         case Kind::Saved:
@@ -152,12 +157,12 @@ std::string FeedScreen::footer() const {
     const bool logged_in = const_cast<FeedScreen*>(this)->host().logged_in();
     switch (kind_) {
         case Kind::Community:
-            return logged_in ? "f/x move  c open  u/d vote  m join  z back  ? keys"
-                             : "f/x move  c open  o sort  z back  ? keys";
+            return logged_in ? "f/x move  c open  m join  h about  z back  ? keys"
+                             : "f/x move  c open  h about  z back  ? keys";
         case Kind::Saved:
             return "f/x move  c open  s unsave  z back  ? keys";
         default:
-            return logged_in ? "f/x move  c open  u/d vote  s save  a account  ? keys"
+            return logged_in ? "f/x move  c open  u/d vote  i inbox  a account  ? keys"
                              : "f/x move  c open  v feed  a log in  ? keys";
     }
 }
@@ -483,28 +488,41 @@ void FeedScreen::open_account_menu() {
         return;
     }
     const bool hide_read = view_model().settings().hide_read;
+    const int unread = view_model().unread();
     std::vector<std::string> options = {
+        unread > 0 ? "Inbox (" + std::to_string(unread) + " unread)" : std::string("Inbox"),
+        "My profile",
         "Subscriptions",
         "Saved posts",
         std::string("Hide read posts: ") + (hide_read ? "on" : "off"),
+        "Switch instance",
         "Log out " + host().site().me.name,
     };
     picker_.open("Account", options, 0, [this](int choice) {
         switch (choice) {
             case 0:
-                host().push(std::make_unique<SubscriptionsScreen>(host(), view_model(), assets()));
+                host().push(std::make_unique<InboxScreen>(host(), view_model(), assets()));
                 break;
             case 1:
-                host().push(FeedScreen::saved(host(), view_model(), assets()));
+                host().push(std::make_unique<ProfileScreen>(host(), view_model(), assets(), host().site().me));
                 break;
             case 2:
+                host().push(std::make_unique<SubscriptionsScreen>(host(), view_model(), assets()));
+                break;
+            case 3:
+                host().push(FeedScreen::saved(host(), view_model(), assets()));
+                break;
+            case 4:
                 view_model().settings().hide_read = !view_model().settings().hide_read;
                 host().save_settings();
                 host().toast(view_model().settings().hide_read ? "Hiding read posts" : "Showing read posts",
                              ToastKind::Info);
                 if (kind_ == Kind::Main) reload();
                 break;
-            case 3:
+            case 5:
+                host().push(std::make_unique<InstanceScreen>(host(), view_model(), assets()));
+                break;
+            case 6:
                 host().logout();
                 break;
             default:
@@ -612,6 +630,14 @@ bool FeedScreen::handle_key(uint32_t key) {
 
     if (kind_ == Kind::Community && key == 'm') {
         toggle_subscription();
+        return true;
+    }
+    if (kind_ == Kind::Community && key == 'h') {
+        host().push(std::make_unique<CommunityInfoScreen>(host(), view_model(), assets(), *community_));
+        return true;
+    }
+    if (key == 'i' && host().logged_in()) {
+        host().push(std::make_unique<InboxScreen>(host(), view_model(), assets()));
         return true;
     }
     if (kind_ == Kind::Main) {

@@ -27,6 +27,7 @@ constexpr const char* ICON_WIFI_LOW           = "\uE4EC";
 constexpr const char* ICON_WIFI_MEDIUM        = "\uE4EE";
 constexpr const char* ICON_WIFI_HIGH          = "\uE4EA";
 constexpr const char* ICON_ETHERNET           = "\uEDDE";
+constexpr const char* ICON_ENVELOPE           = "\uE214";
 constexpr const char* ICON_BAT_FULL           = "\uE7C4";
 constexpr const char* ICON_BAT_HIGH           = "\uE7C2";
 constexpr const char* ICON_BAT_MEDIUM         = "\uE7C0";
