@@ -12,7 +12,7 @@
       "screenshot/app-simulator-dark-darwin.png",
       "screenshot/app-simulator-light-darwin.png"
     ],
-    "icon": "assets/images/lemmy-zero.png",
+    "icon": "store/icon.png",
     "license": "MIT",
     "source_repo": "https://github.com/Dagamant/lemmy-zero",
     "author": { "github": "Dagamant", "display_name": "Dagamant" },
