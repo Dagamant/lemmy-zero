@@ -135,13 +135,16 @@ Bitmap decode_png(const std::string& data, std::string& error) {
 
 } // namespace
 
+constexpr double kMaxEnlarge = 4.0;
+
 Bitmap resize(const Bitmap& src, int box_width, int box_height, Fit fit) {
     if (src.empty() || box_width <= 0 || box_height <= 0) return {};
 
     const double sx = static_cast<double>(box_width) / src.width;
     const double sy = static_cast<double>(box_height) / src.height;
     double scale = fit == Fit::Cover ? std::max(sx, sy) : std::min(sx, sy);
-    scale = std::min(scale, 1.0);  // never enlarge
+    // Only Width enlarges (nearest neighbour, via the same loop), up to 4x.
+    scale = std::min(scale, fit == Fit::Width ? kMaxEnlarge : 1.0);
 
     // Source region to sample (Cover crops the center).
     int crop_w = src.width;
@@ -198,7 +201,10 @@ Bitmap decode(const std::string& data, int max_width, int max_height, Fit fit, s
         return {};
     }
     if (decoded.empty()) return {};
-    if (decoded.width <= max_width && decoded.height <= max_height) return decoded;
+    if (decoded.width <= max_width && decoded.height <= max_height &&
+        (fit != Fit::Width || decoded.width == max_width)) {
+        return decoded;
+    }
     return resize(decoded, max_width, max_height, fit);
 }
 

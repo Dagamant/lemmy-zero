@@ -55,7 +55,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Open links | **Later** | Show the URL and offer a QR code to open it on a phone. |
 | Images in posts | **In – M1** | Feed thumbnails, a large image in the post, full-screen viewer. JPEG/PNG decoded on device; pict-rs `?format=jpg&thumbnail=N` converts other formats. |
 | Video, images inside comments/markdown | **Out** (video) / **Later** (inline images) | |
-| Image gallery / zoom | **Partly – M1** | Full-screen viewer with fit / full-width zoom; no multi-image galleries. |
+| Image gallery / zoom | **Partly – M1** | Full-screen viewer: full width, full size with 4-way panning, and fit. No multi-image galleries. |
 | Markdown rich editor | **Out** | Plain text editor; markdown typed by hand. |
 | Share post/comment as image | **Out** | |
 | Share link | **Later** | Same QR-code approach as opening links. |

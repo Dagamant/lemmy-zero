@@ -218,6 +218,16 @@ void test_images() {
     CHECK_EQ(cover.width, 16);
     CHECK_EQ(cover.height, 16);
 
+    auto wide = lemmy::image::decode(fixture("sample.jpg"), 320, 1000, Fit::Width, error);
+    CHECK_EQ(wide.width, 256);  // enlarged, but at most 4x
+    CHECK_EQ(wide.height, 128);
+    auto wide2 = lemmy::image::decode(fixture("sample.jpg"), 100, 1000, Fit::Width, error);
+    CHECK_EQ(wide2.width, 100);
+    CHECK_EQ(wide2.height, 50);
+    auto capped = lemmy::image::decode(fixture("sample.jpg"), 320, 40, Fit::Width, error);
+    CHECK_EQ(capped.width, 80);  // limited by the height
+    CHECK_EQ(capped.height, 40);
+
     // 10x20 PNG: top half opaque green, bottom half transparent.
     auto png = lemmy::image::decode(fixture("sample.png"), 100, 100, Fit::Contain, error);
     CHECK(error.empty());

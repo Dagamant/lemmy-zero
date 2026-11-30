@@ -39,7 +39,7 @@ ImageLoader::~ImageLoader() {
 void ImageLoader::load(const std::string& url, int width, int height, image::Fit fit,
                        Callback callback) {
     const std::string key = url + "#" + std::to_string(width) + "x" + std::to_string(height) +
-                            (fit == image::Fit::Cover ? "c" : "f");
+                            (fit == image::Fit::Cover ? "c" : fit == image::Fit::Width ? "w" : "f");
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (auto it = index_.find(key); it != index_.end()) {

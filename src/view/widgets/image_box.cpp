@@ -70,7 +70,7 @@ void show_bitmap(lv_obj_t* box, Holder* holder, lemmy::ImageLoader::BitmapPtr bi
     dsc.data = reinterpret_cast<const uint8_t*>(holder->bitmap->pixels.data());
     lv_image_set_src(holder->image, &dsc);
 
-    if (options.fit == lemmy::image::Fit::Contain && options.shrink_to_image) {
+    if (options.fit != lemmy::image::Fit::Cover && options.shrink_to_image) {
         const int border = lv_obj_get_style_border_width(box, LV_PART_MAIN);
         lv_obj_set_size(box, holder->bitmap->width + border * 2,
                         holder->bitmap->height + border * 2);
@@ -95,6 +95,7 @@ void load_next(lv_obj_t* box, lemmy::ImageLoader& loader, std::shared_ptr<std::v
                     if (!holder) return;
                     if (bitmap && !bitmap->empty()) {
                         show_bitmap(box, holder, std::move(bitmap), options);
+                        if (options.on_loaded) options.on_loaded(box);
                         return;
                     }
                     if (index + 1 < urls->size()) {

@@ -40,6 +40,7 @@ private:
     void append_post_item(const lemmy::Post& post);
     void open_selected();
     void open_selected_community();
+    void open_selected_image();
     void pick_feed();
     void pick_sort();
     void maybe_load_more();

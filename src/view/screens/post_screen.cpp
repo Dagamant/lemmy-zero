@@ -39,16 +39,6 @@ lv_obj_t* add_label(lv_obj_t* parent, const std::string& text, const lv_font_t* 
 
 constexpr int kInlineImageHeight = 110;
 constexpr int kInlineImageRequest = 640;
-constexpr int kFullImageRequest = 1600;
-
-// Image candidates for a post, best first. Link posts without a direct image
-// still have Lemmy's preview thumbnail.
-std::vector<std::string> post_image_urls(const lemmy::Post& post, int size) {
-    std::vector<std::string> urls;
-    if (lemmy::image::looks_like_image_url(post.url)) urls.push_back(lemmy::image::sized_url(post.url, size));
-    if (!post.thumbnail_url.empty()) urls.push_back(lemmy::image::sized_url(post.thumbnail_url, size));
-    return urls;
-}
 
 std::string comment_header(const lemmy::Comment& comment, const lemmy::CommentRow& row,
                            const lemmy::Post& post) {
@@ -94,6 +84,7 @@ std::vector<view::widgets::HelpRow> PostScreen::help_rows() const {
         {"Space  b", "Page down / up"},
         {"Enter / c", "Open image, collapse, more replies"},
         {"e", "Collapse / expand thread"},
+        {"p", "View image full screen"},
         {"o", "Sort comments"},
         {"g", "Top + refresh comments"},
         {"t", "Light / dark"},
@@ -183,9 +174,7 @@ void PostScreen::open_image() {
         load_inline_image();
         return;
     }
-    host().push(std::make_unique<ImageScreen>(
-        host(), view_model(), assets(), lemmy::text::single_line(lemmy::text::markdown_to_plain(post_.name)),
-        post_image_urls(post_, kFullImageRequest)));
+    host().push(ImageScreen::for_post(host(), view_model(), assets(), post_));
 }
 
 void PostScreen::reload_comments() {
@@ -437,6 +426,13 @@ bool PostScreen::handle_key(uint32_t key) {
             return true;
         case 'o':
             pick_sort();
+            return true;
+        case 'p':
+            if (image_box_) {
+                host().push(ImageScreen::for_post(host(), view_model(), assets(), post_));
+            } else {
+                host().toast("This post has no image", ToastKind::Info);
+            }
             return true;
         case 'g':
             list_->select(0);

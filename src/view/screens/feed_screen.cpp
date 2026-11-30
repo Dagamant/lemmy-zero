@@ -4,6 +4,7 @@
 
 #include "feed_screen.h"
 
+#include "image_screen.h"
 #include "instance_screen.h"
 #include "post_screen.h"
 #include "styles.h"
@@ -87,6 +88,7 @@ std::vector<view::widgets::HelpRow> FeedScreen::help_rows() const {
         {"Space  b", "Page down / up"},
         {"Enter / c", "Open post"},
         {"o", "Sort"},
+        {"p", "View post's image"},
     };
     if (community_) {
         rows.push_back({"Esc / z", "Back"});
@@ -95,8 +97,7 @@ std::vector<view::widgets::HelpRow> FeedScreen::help_rows() const {
         rows.push_back({"h", "Open post's community"});
         rows.push_back({"i", "Switch instance"});
     }
-    rows.push_back({"g", "Top + refresh"});
-    rows.push_back({"t", "Light / dark"});
+    rows.push_back({"g  t", "Top + refresh, light / dark"});
     return rows;
 }
 
@@ -248,6 +249,17 @@ void FeedScreen::open_selected() {
     host().push(std::make_unique<PostScreen>(host(), view_model(), assets(), posts_[index]));
 }
 
+void FeedScreen::open_selected_image() {
+    const int index = list_->selected();
+    if (index < 0 || index >= static_cast<int>(posts_.size())) return;
+    auto viewer = ImageScreen::for_post(host(), view_model(), assets(), posts_[static_cast<size_t>(index)]);
+    if (viewer) {
+        host().push(std::move(viewer));
+    } else {
+        host().toast("This post has no image", ToastKind::Info);
+    }
+}
+
 void FeedScreen::open_selected_community() {
     const int index = list_->selected();
     if (index < 0 || index >= static_cast<int>(posts_.size())) return;
@@ -314,6 +326,9 @@ bool FeedScreen::handle_key(uint32_t key) {
             return true;
         case 'o':
             pick_sort();
+            return true;
+        case 'p':
+            open_selected_image();
             return true;
         case 'g':
         case LV_KEY_HOME:
