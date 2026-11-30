@@ -19,6 +19,7 @@ struct Settings {
     lemmy::ListingType listing = lemmy::ListingType::All;
     lemmy::PostSort post_sort = lemmy::PostSort::Hot;
     lemmy::CommentSort comment_sort = lemmy::CommentSort::Hot;
+    bool hide_read = false;    // skip posts already read (logged in only)
 };
 
 class BaseModel {

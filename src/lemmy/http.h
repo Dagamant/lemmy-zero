@@ -23,6 +23,20 @@ struct Response {
 // Call once before using get() from any thread (idempotent).
 void global_init();
 
+enum class Method { Get, Post, Put };
+
+struct Request {
+    Method method = Method::Get;
+    std::string url;
+    std::string accept = "application/json";
+    std::string json_body;     // sent as application/json for POST/PUT
+    std::string bearer_token;  // "Authorization: Bearer ..." when not empty
+    size_t max_bytes = 8 * 1024 * 1024;
+    const std::atomic<bool>* cancel = nullptr;  // stops the transfer when true
+};
+
+Response perform(const Request& request);
+
 // If `cancel` becomes true, the transfer stops soon after.
 Response get(const std::string& url, const char* accept, size_t max_bytes = 8 * 1024 * 1024,
              const std::atomic<bool>* cancel = nullptr);

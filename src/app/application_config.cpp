@@ -81,6 +81,8 @@ bool load_application_config(const std::string& path,
             settings.listing = lemmy::listing_type_from_string(value).value_or(settings.listing);
         } else if (section == "lemmy" && key == "sort") {
             settings.post_sort = lemmy::post_sort_from_string(value).value_or(settings.post_sort);
+        } else if (section == "lemmy" && key == "hide_read") {
+            parse_bool(value, settings.hide_read);
         } else if (section == "lemmy" && key == "comment_sort") {
             settings.comment_sort =
                 lemmy::comment_sort_from_string(value).value_or(settings.comment_sort);
@@ -115,7 +117,8 @@ bool save_application_config(const std::string& path,
            << "instance=" << settings.instance_url << "\n"
            << "feed=" << lemmy::to_string(settings.listing) << "\n"
            << "sort=" << lemmy::to_string(settings.post_sort) << "\n"
-           << "comment_sort=" << lemmy::to_string(settings.comment_sort) << "\n";
+           << "comment_sort=" << lemmy::to_string(settings.comment_sort) << "\n"
+           << "hide_read=" << (settings.hide_read ? "yes" : "no") << "\n";
     if (!output) {
         error = "write failed";
         return false;

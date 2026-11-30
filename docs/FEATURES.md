@@ -28,9 +28,9 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Infinite scrolling | **In – M1** | Auto-fetch the next page near the end of the list. |
 | Compact post layout | **In – M1** | The default and only layout: title, community, score, comment count, age. |
 | Large/card post layout with inline media | **Out** | No room; the compact layout shows a 40 px thumbnail instead. |
-| Mark read on scroll / hide read posts | **In – M2** | Needs login. |
-| Hide individual posts | **In – M2** | Lemmy 0.19.4+ `post/hide`. |
-| Saved posts and comments | **In – M2** | Also shown as a feed. |
+| Mark read / hide read posts | **In – M2** | Opening a post marks it read. "Hide read posts" in the account menu (`a`). Mark-read-on-scroll is not done. |
+| Hide individual posts | **In – M2** | `Del`. Lemmy 0.19.4+ `post/hide`. |
+| Saved posts and comments | **In – M2** | `s`. Saved posts feed in the account menu; a saved-comments list is not done. |
 | Favourite communities | **Later – M5** | Stored locally, pinned at the top of the subscriptions list. |
 | Remember sort per community | **Later – M5** | Simple local setting. |
 | Random community | **Later** | Cheap, but low value. |
@@ -64,8 +64,8 @@ is solid. **Out** = doesn't fit the hardware or the app.
 
 | Voyager feature | Decision | Notes |
 |---|---|---|
-| Subscribe / unsubscribe | **In – M2** | |
-| Subscriptions list | **In – M2** | Alphabetical, with type-to-filter. |
+| Subscribe / unsubscribe | **In – M2** | `m` in a community feed or the subscriptions list. |
+| Subscriptions list | **In – M2** | Alphabetical. Type-to-filter is not done (plain letters are arrow keys). |
 | Community sidebar / info | **In – M4** | Description, subscriber count, moderators. |
 | User profiles (posts, comments, score) | **In – M4** | |
 | Block users / communities / instances | **In – M5** | From the post/comment action menu and a settings list. |
@@ -86,7 +86,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 |---|---|---|
 | Instance picker | **In – M1** | Short default list plus free-text entry. |
 | Anonymous browsing | **In – M1** | |
-| Login with username/password | **In – M2** | Includes TOTP 2FA prompt. JWT stored in the user's config directory with `0600` permissions. |
+| Login with username/password | **In – M2** | Includes TOTP 2FA prompt. JWT stored in `account.conf` next to the settings file with `0600` permissions; the password is never stored. One account at a time. |
 | Multiple accounts and switcher | **In – M5** | |
 | Sign up | **Out** | Captcha and email verification; do it on a phone. |
 | Biometric lock | **Out** | No hardware. |
@@ -126,7 +126,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
    JSON types, instance picker, feed list, sort, post reader, threaded
    comments, pagination, theme, images (thumbnails, post image, full-screen
    viewer), letter arrow keys.
-2. **M2 – Account & interaction.** Login (+2FA), token storage, votes, save,
+2. **M2 – Account & interaction.** ✅ Done: Login (+2FA), token storage, votes, save,
    subscribe, mark read, hide post, subscriptions list.
 3. **M3 – Writing.** Text editor screen, reply, edit/delete, create text/link
    post.

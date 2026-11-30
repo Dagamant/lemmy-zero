@@ -40,6 +40,17 @@ public:
     virtual void connect(const std::string& instance_url,
                          std::function<void(const lemmy::Error&)> failed) = 0;
 
+    // Account. logged_in() follows site().logged_in.
+    virtual bool logged_in() const = 0;
+    // Logs in on the current instance and saves the token. On success the
+    // app opens the Subscribed feed; `done` gets nullptr. On failure `done`
+    // gets the error (code "missing_totp_token" means ask for a 2FA code).
+    virtual void login(const std::string& username_or_email,
+                       const std::string& password,
+                       const std::string& totp,
+                       std::function<void(const lemmy::Error*)> done) = 0;
+    virtual void logout() = 0;
+
     // Shared image downloader and cache.
     virtual lemmy::ImageLoader& images() = 0;
 

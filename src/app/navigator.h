@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "account_store.h"
 #include "asset_manager.h"
 #include "base_screen.h"
 #include "base_viewmodel.h"
@@ -29,7 +30,8 @@ public:
               AssetManager& assets,
               UiDispatcher& dispatcher,
               ToastFn toast,
-              SaveFn save);
+              SaveFn save,
+              AccountStore accounts);
     ~Navigator() override;
 
     // Opens the saved instance's feed, or the instance picker.
@@ -47,12 +49,22 @@ public:
     const lemmy::Site& site() const override { return site_; }
     void connect(const std::string& instance_url,
                  std::function<void(const lemmy::Error&)> failed) override;
+    bool logged_in() const override { return site_.logged_in; }
+    void login(const std::string& username_or_email,
+               const std::string& password,
+               const std::string& totp,
+               std::function<void(const lemmy::Error*)> done) override;
+    void logout() override;
     lemmy::ImageLoader& images() override { return *images_; }
     void save_settings() override;
     void toast(const std::string& message, screen::ToastKind kind) override;
 
 private:
+    // Client for `url`, with the saved login if it belongs to that instance.
     std::unique_ptr<lemmy::Client> make_client(const std::string& url);
+    // Applies a fetched site; drops a saved login the server no longer accepts.
+    void fetch_site(lemmy::Client& client, std::function<void(lemmy::Result<lemmy::Site>)> done);
+    void open_home();
     void schedule(std::function<void()> op);
     static void flush_cb(void* user_data);
     void flush();
@@ -63,6 +75,7 @@ private:
     UiDispatcher& dispatcher_;
     ToastFn toast_;
     SaveFn save_;
+    AccountStore accounts_;
     std::unique_ptr<lemmy::ImageLoader> images_;
     std::unique_ptr<lemmy::Client> client_;
     std::unique_ptr<lemmy::Client> pending_client_;

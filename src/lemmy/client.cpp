@@ -7,6 +7,8 @@
 #include "http.h"
 #include "parse.h"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -24,6 +26,19 @@ std::string friendly_error(const std::string& code) {
     if (code == "rate_limit_error") return "Rate limited, try again shortly";
     if (code == "not_logged_in") return "You need to log in";
     if (code == "instance_is_private") return "This instance is private";
+    if (code == "incorrect_login") return "Wrong username or password";
+    if (code == "missing_totp_token") return "Enter your 2FA code";
+    if (code == "incorrect_totp_token") return "Wrong 2FA code";
+    if (code == "email_not_verified") return "Verify your email first";
+    if (code == "registration_application_pending") return "Your sign-up is still awaiting approval";
+    if (code == "registration_denied") return "Your sign-up was denied";
+    if (code == "site_ban" || code == "banned_from_community") return "You are banned";
+    if (code == "deleted") return "Your account is deleted";
+    if (code == "locked") return "This post is locked";
+    if (code == "couldnt_like_post" || code == "couldnt_like_comment") return "Couldn't vote";
+    if (code == "couldnt_save_post" || code == "couldnt_save_comment") return "Couldn't save";
+    if (code == "community_follower_already_exists") return "Already subscribed";
+    if (code == "unknown_endpoint" || code == "unknown") return "Not supported by this instance";
     return code;
 }
 
@@ -123,9 +138,15 @@ struct Client::Impl {
     std::string api(const std::string& path) const { return instance_url + "/api/v3" + path; }
 
     template <typename T, typename ParseFn>
-    void get(std::string url, ParseFn parse_fn, Callback<T> cb) {
-        enqueue([this, url = std::move(url), parse_fn, cb = std::move(cb)]() mutable {
-            auto result = interpret<T>(http::get(url, "application/json"), parse_fn);
+    void send(http::Method method, std::string url, std::string body, ParseFn parse_fn, Callback<T> cb) {
+        enqueue([this, method, url = std::move(url), body = std::move(body), parse_fn,
+                 cb = std::move(cb)]() mutable {
+            http::Request request;
+            request.method = method;
+            request.url = url;
+            request.json_body = body;
+            request.bearer_token = token();
+            auto result = interpret<T>(http::perform(request), parse_fn);
             if (stopping) return;
             post_to_ui([cb = std::move(cb), result = std::move(result)]() mutable {
                 cb(std::move(result));
@@ -133,6 +154,28 @@ struct Client::Impl {
         });
     }
 
+    template <typename T, typename ParseFn>
+    void get(std::string url, ParseFn parse_fn, Callback<T> cb) {
+        send<T>(http::Method::Get, std::move(url), {}, parse_fn, std::move(cb));
+    }
+
+    template <typename T, typename ParseFn>
+    void post(const std::string& path, const nlohmann::json& body, ParseFn parse_fn, Callback<T> cb) {
+        send<T>(http::Method::Post, api(path), body.dump(), parse_fn, std::move(cb));
+    }
+
+    template <typename T, typename ParseFn>
+    void put(const std::string& path, const nlohmann::json& body, ParseFn parse_fn, Callback<T> cb) {
+        send<T>(http::Method::Put, api(path), body.dump(), parse_fn, std::move(cb));
+    }
+
+    std::string token() const {
+        std::lock_guard<std::mutex> lock(token_mutex);
+        return jwt;
+    }
+
+    mutable std::mutex token_mutex;
+    std::string jwt;
     std::string instance_url;
     PostToUi post_to_ui;
     std::mutex mutex;
@@ -157,23 +200,97 @@ void Client::get_site(Callback<Site> cb) {
     impl_->get<Site>(impl_->api("/site"), parse::site, std::move(cb));
 }
 
-void Client::list_posts(ListingType type,
-                        PostSort sort,
-                        std::optional<int64_t> community_id,
-                        const std::string& page_cursor,
-                        int limit,
-                        Callback<PostPage> cb) {
-    std::string url = impl_->api("/post/list") + "?sort=" + to_string(sort) +
-                      "&limit=" + std::to_string(limit);
-    if (community_id) {
-        url += "&community_id=" + std::to_string(*community_id);
+void Client::set_auth(const std::string& jwt) {
+    std::lock_guard<std::mutex> lock(impl_->token_mutex);
+    impl_->jwt = jwt;
+}
+
+bool Client::has_auth() const {
+    return !impl_->token().empty();
+}
+
+void Client::login(const std::string& username_or_email,
+                   const std::string& password,
+                   const std::string& totp,
+                   Callback<LoginResponse> cb) {
+    nlohmann::json body = {{"username_or_email", username_or_email}, {"password", password}};
+    if (!totp.empty()) body["totp_2fa_token"] = totp;
+    impl_->post<LoginResponse>("/user/login", body, parse::login, std::move(cb));
+}
+
+namespace {
+bool parse_success(const std::string&) { return true; }
+} // namespace
+
+void Client::revoke_token(const std::string& instance_url, const std::string& jwt) {
+    if (instance_url.empty() || jwt.empty()) return;
+    http::global_init();
+    std::thread([url = instance_url + "/api/v3/user/logout", jwt] {
+        http::Request request;
+        request.method = http::Method::Post;
+        request.url = url;
+        request.json_body = "{}";
+        request.bearer_token = jwt;
+        http::perform(request);
+    }).detach();
+}
+
+void Client::list_posts(const PostQuery& query, Callback<PostPage> cb) {
+    std::string url = impl_->api("/post/list") + "?sort=" + to_string(query.sort) +
+                      "&limit=" + std::to_string(query.limit);
+    if (query.community_id) {
+        url += "&community_id=" + std::to_string(*query.community_id);
     } else {
-        url += std::string("&type_=") + to_string(type);
+        url += std::string("&type_=") + to_string(query.type);
     }
-    if (!page_cursor.empty()) {
-        url += "&page_cursor=" + http::url_encode(page_cursor);
+    if (query.saved_only) url += "&saved_only=true";
+    if (!query.page_cursor.empty()) {
+        url += "&page_cursor=" + http::url_encode(query.page_cursor);
     }
     impl_->get<PostPage>(std::move(url), parse::post_list, std::move(cb));
+}
+
+void Client::vote_post(int64_t post_id, int score, Callback<Post> cb) {
+    impl_->post<Post>("/post/like", {{"post_id", post_id}, {"score", score}}, parse::post_response,
+                      std::move(cb));
+}
+
+void Client::vote_comment(int64_t comment_id, int score, Callback<Comment> cb) {
+    impl_->post<Comment>("/comment/like", {{"comment_id", comment_id}, {"score", score}},
+                         parse::comment_response, std::move(cb));
+}
+
+void Client::save_post(int64_t post_id, bool save, Callback<Post> cb) {
+    impl_->put<Post>("/post/save", {{"post_id", post_id}, {"save", save}}, parse::post_response,
+                     std::move(cb));
+}
+
+void Client::save_comment(int64_t comment_id, bool save, Callback<Comment> cb) {
+    impl_->put<Comment>("/comment/save", {{"comment_id", comment_id}, {"save", save}},
+                        parse::comment_response, std::move(cb));
+}
+
+void Client::follow_community(int64_t community_id, bool follow, Callback<Community> cb) {
+    impl_->post<Community>("/community/follow", {{"community_id", community_id}, {"follow", follow}},
+                           parse::community_response, std::move(cb));
+}
+
+void Client::mark_post_read(int64_t post_id, bool read, Callback<bool> cb) {
+    // 0.19 accepts post_ids; older 0.19.x releases also read post_id.
+    impl_->post<bool>("/post/mark_as_read",
+                      {{"post_ids", nlohmann::json::array({post_id})}, {"post_id", post_id}, {"read", read}}, parse_success,
+                      std::move(cb));
+}
+
+void Client::hide_post(int64_t post_id, bool hide, Callback<bool> cb) {
+    impl_->post<bool>("/post/hide", {{"post_ids", nlohmann::json::array({post_id})}, {"hide", hide}}, parse_success,
+                      std::move(cb));
+}
+
+void Client::list_subscriptions(int page, int limit, Callback<std::vector<Community>> cb) {
+    impl_->get<std::vector<Community>>(impl_->api("/community/list") + "?type_=Subscribed&sort=New&page=" +
+                                           std::to_string(page) + "&limit=" + std::to_string(limit),
+                                       parse::community_list, std::move(cb));
 }
 
 void Client::get_post(int64_t post_id, Callback<PostDetail> cb) {

@@ -46,6 +46,9 @@ public:
     std::vector<CommentRow> rows() const;
 
     const Comment* find(int64_t comment_id) const;
+    // Replaces a stored comment's data (e.g. after a vote). Returns false if
+    // the comment isn't in the tree.
+    bool update(const Comment& comment);
 
 private:
     int64_t loaded_descendants(int64_t comment_id) const;

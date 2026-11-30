@@ -40,8 +40,10 @@ example, `post/hide` needs 0.19.4+).
 | M2 | `POST /post/like`, `POST /comment/like` | `{post_id|comment_id, score: 1|0|-1}` |
 | M2 | `PUT /post/save`, `PUT /comment/save` | `{…_id, save}` |
 | M2 | `POST /community/follow` | `{community_id, follow}` |
-| M2 | `POST /post/mark_as_read`, `POST /post/hide` | Read state, hiding |
-| M2 | `GET /community/list?type_=Subscribed` | Subscriptions list |
+| M2 | `POST /post/mark_as_read`, `POST /post/hide` | `{post_ids:[…], read|hide}` (mark_as_read also gets `post_id` for older 0.19.x) |
+| M2 | `POST /user/logout` | Revokes the token on log out (best effort) |
+| M2 | `GET /post/list?saved_only=true` | Saved posts feed |
+| M2 | `GET /community/list?type_=Subscribed&page=&limit=50` | Subscriptions list (all pages, sorted by name in the app) |
 | M3 | `POST /comment`, `PUT /comment`, `POST /comment/delete` | Reply, edit, delete |
 | M3 | `POST /post`, `PUT /post`, `POST /post/delete` | Create, edit, delete posts |
 | M4 | `GET /user/replies`, `GET /user/mention`, `GET /private_message/list` | Inbox |
