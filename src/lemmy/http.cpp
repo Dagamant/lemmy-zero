@@ -122,7 +122,9 @@ Response perform(const Request& request) {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(request.json_body.size()));
     }
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "LemmyZero/" LEMMY_ZERO_VERSION);
+    const std::string user_agent =
+        request.user_agent.empty() ? std::string("LemmyZero/" LEMMY_ZERO_VERSION) : request.user_agent;
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, user_agent.c_str());
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
@@ -147,6 +149,9 @@ Response perform(const Request& request) {
     char* content_type = nullptr;
     curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &content_type);
     if (content_type) response.content_type = content_type;
+    char* effective_url = nullptr;
+    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effective_url);
+    response.effective_url = effective_url ? effective_url : url;
 
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);

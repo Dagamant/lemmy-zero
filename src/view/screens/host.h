@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "article_loader.h"
 #include "client.h"
 #include "image_loader.h"
 
@@ -74,6 +75,8 @@ public:
 
     // Shared image downloader and cache.
     virtual lemmy::ImageLoader& images() = 0;
+    // Shared web page downloader for the reader view.
+    virtual lemmy::ArticleLoader& articles() = 0;
 
     virtual void save_settings() = 0;
     virtual void toast(const std::string& message, ToastKind kind = ToastKind::Info) = 0;

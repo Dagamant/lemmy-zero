@@ -63,6 +63,7 @@ private:
     void activate_selected();
     void load_inline_image();
     void open_image();
+    void open_links();
     void toggle_selected();
     void pick_sort();
     void vote_selected(int direction);

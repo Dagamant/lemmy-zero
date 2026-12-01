@@ -19,6 +19,7 @@ import argparse
 import copy
 import threading
 import io
+import os
 import math
 import datetime as dt
 import json
@@ -52,7 +53,8 @@ def image_for_post(i):
         # WebP the app can't decode itself; the pict-rs JPEG conversion still works.
         return pic("grid.webp"), pic("grid.jpeg")
     if i % 3 == 0:
-        return f"https://example.com/articles/{i}", (pic("preview.jpeg") if i % 2 == 0 else None)
+        # Served by this server as a news-style page, for the reader view.
+        return f"{BASE}/articles/{i}", (pic("preview.jpeg") if i % 2 == 0 else None)
     return None, None
 
 
@@ -134,7 +136,8 @@ TITLES = [
 
 BODIES = [
     "",
-    "Short body with **bold**, *italics* and a [link](https://example.com/info).",
+    "Short body with **bold**, *italics* and a [link](http://__mock_base__/articles/info). "
+    "More in [the docs](http://__mock_base__/articles/docs) and http://__mock_base__/articles/bare.",
     "Some thoughts:\n\n* Keyboard feels better than expected\n* Screen is sharp but small\n* Battery lasts most of a day\n\n> Overall I'm impressed.\n\nWhat would you like me to test?",
     "## Setup\n\nI used `docker compose` and a USB SSD.\n\n```\nservices:\n  app:\n    image: example/app\n```\n\nHappy to answer questions.",
 ]
@@ -810,6 +813,26 @@ class Handler(BaseHTTPRequestHandler):
             user = self.auth_user()
             if user == "invalid":
                 return self.send_json(401, {"error": "incorrect_login"})
+
+        if path.startswith("/articles/"):
+            # A web page with menus, ads and comments around the article.
+            fixture = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "article.html")
+            with open(fixture, "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path.startswith("/img/"):
+            data, ctype = make_image("sunset.jpeg", None, None)
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
 
         if path.startswith("/pictrs/image/"):
             name = path.rsplit("/", 1)[1]

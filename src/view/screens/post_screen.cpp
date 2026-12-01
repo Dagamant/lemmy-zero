@@ -12,6 +12,7 @@
 #include "conversation_screen.h"
 #include "post_composer_screen.h"
 #include "profile_screen.h"
+#include "reader_screen.h"
 #include "text_composer_screen.h"
 #include "text.h"
 
@@ -112,6 +113,7 @@ std::vector<view::widgets::HelpRow> PostScreen::help_rows() const {
         {"m", "More: reply, edit, delete, profile, message"},
         {"h", "Community info"},
         {"e", "Collapse / expand thread"},
+        {"l", "Open a link in reader view"},
         {"p  o", "View image / sort comments"},
         {"g  t", "Refresh / light-dark"},
         {"Esc / z", "Back"},
@@ -672,8 +674,21 @@ void PostScreen::toggle_selected() {
     rebuild_rows(row.comment_id);
 }
 
+void PostScreen::open_links() {
+    if (const auto* comment = selected_comment()) {
+        open_reader_for(host(), view_model(), assets(), picker_, post_links("", comment->content));
+        return;
+    }
+    open_reader_for(host(), view_model(), assets(), picker_, post_links(post_.url, post_.body));
+}
+
 void PostScreen::activate_selected() {
     if (list_->selected() == 0) {
+        // A link post without a picture opens its link instead.
+        if (!image_box_ && !post_.url.empty()) {
+            host().push(std::make_unique<ReaderScreen>(host(), view_model(), assets(), post_.url));
+            return;
+        }
         open_image();
         return;
     }
@@ -763,6 +778,9 @@ bool PostScreen::handle_key(uint32_t key) {
             return true;
         case 'h':
             open_community_info();
+            return true;
+        case 'l':
+            open_links();
             return true;
         case 'p':
             if (image_box_) {

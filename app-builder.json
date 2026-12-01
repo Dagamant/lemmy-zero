@@ -1,11 +1,11 @@
 {
   "app_name": "Lemmy Zero",
   "package_name": "lemmy-zero",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "A keyboard-driven Lemmy client for the CardputerZero",
   "store": {
     "summary": "Browse, vote, post and message on Lemmy from your CardputerZero",
-    "description": "Lemmy Zero is a keyboard-first client for Lemmy, the federated link aggregator, built for the CardputerZero's 320x170 screen. Browse any instance's Subscribed, Local and All feeds or a single community, read threaded comments, and view images full screen. Log in (with 2FA, several accounts) to vote, save, join communities, reply, and create text, link and image posts using pictures stored on the device. An inbox with an unread badge covers replies, mentions and private messages. Also: profiles, community info, search, blocks, keyword and website filters, NSFW settings and favourite communities.",
+    "description": "Lemmy Zero is a keyboard-first client for Lemmy, the federated link aggregator, built for the CardputerZero's 320x170 screen. Browse any instance's Subscribed, Local and All feeds or a single community, read threaded comments, view images full screen, and open links in a reader view that shows just the article text. Log in (with 2FA, several accounts) to vote, save, join communities, reply, and create text, link and image posts using pictures stored on the device. An inbox with an unread badge covers replies, mentions and private messages. Also: profiles, community info, search, blocks, keyword and website filters, NSFW settings and favourite communities.",
     "categories": [
       "Lifestyle"
     ],
@@ -13,6 +13,7 @@
       "screenshot/lemmy-zero-feed.png",
       "screenshot/lemmy-zero-post.png",
       "screenshot/lemmy-zero-viewer.png",
+      "screenshot/lemmy-zero-reader.png",
       "screenshot/lemmy-zero-comments.png",
       "screenshot/lemmy-zero-composer.png",
       "screenshot/lemmy-zero-picker.png",

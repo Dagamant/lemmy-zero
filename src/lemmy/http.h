@@ -17,6 +17,7 @@ struct Response {
     long status{};
     std::string body;
     std::string content_type;
+    std::string effective_url;     // after redirects
     std::string transport_error;   // short, for the UI; empty on success
     std::string transport_detail;  // curl's message, for logs
 };
@@ -41,6 +42,7 @@ struct Request {
     std::string json_body;     // sent as application/json for POST/PUT
     std::string bearer_token;  // "Authorization: Bearer ..." when not empty
     std::string cookie;        // "Cookie: ..." when not empty
+    std::string user_agent;    // default "LemmyZero/<version>"
     std::optional<FilePart> file;  // replaces json_body when set
     long timeout_seconds = 20;
     size_t max_bytes = 8 * 1024 * 1024;

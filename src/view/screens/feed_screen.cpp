@@ -17,6 +17,7 @@
 #include "content_filter.h"
 #include "inbox_screen.h"
 #include "profile_screen.h"
+#include "reader_screen.h"
 #include "search_screen.h"
 #include "settings_screen.h"
 #include "subscriptions_screen.h"
@@ -138,6 +139,7 @@ std::vector<view::widgets::HelpRow> FeedScreen::help_rows() const {
         {"u  d", "Upvote / downvote"},
         {"s  Del  n", "Save / hide / new post"},
         {"p  /", "View post's image / search"},
+        {"l", "Open the post's link in reader view"},
     };
     switch (kind_) {
         case Kind::Main:
@@ -419,6 +421,13 @@ void FeedScreen::open_selected_image() {
     }
 }
 
+void FeedScreen::open_selected_link() {
+    const int index = selected_index();
+    if (index < 0) return;
+    const auto& post = posts_[static_cast<size_t>(index)];
+    open_reader_for(host(), view_model(), assets(), picker_, post_links(post.url, post.body));
+}
+
 void FeedScreen::open_selected_community() {
     const int index = selected_index();
     if (index < 0) return;
@@ -655,6 +664,9 @@ bool FeedScreen::handle_key(uint32_t key) {
             return true;
         case 'p':
             open_selected_image();
+            return true;
+        case 'l':
+            open_selected_link();
             return true;
         case 'a':
             open_account_menu();

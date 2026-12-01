@@ -52,7 +52,7 @@ is solid. **Out** = doesn't fit the hardware or the app.
 | Create posts with photo upload | **In – M3** | Simple file picker with preview for pictures stored on the device (JPEG, PNG, WebP, GIF), uploaded to pict-rs. No camera. |
 | Edit / delete own posts | **In – M3** | `m` on the post. |
 | Highlight new comments since last visit | **Later** | Needs local read-state tracking. |
-| Open links | **Later** | Show the URL and offer a QR code to open it on a phone. |
+| Open links | **In – 0.7** | `l` opens links in a built-in reader view (article text only, no JavaScript). A QR code to open them on a phone is still **Later**. |
 | Images in posts | **In – M1** | Feed thumbnails, a large image in the post, full-screen viewer. JPEG/PNG decoded on device; pict-rs `?format=jpg&thumbnail=N` converts other formats. |
 | Video, images inside comments/markdown | **Out** (video) / **Later** (inline images) | |
 | Image gallery / zoom | **Partly – M1** | Full-screen viewer: full width, full size with 4-way panning, and fit. No multi-image galleries. |

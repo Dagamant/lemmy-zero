@@ -38,6 +38,8 @@ Navigator::Navigator(viewmodel::BaseViewModel& view_model,
       save_(std::move(save)),
       accounts_(std::move(accounts)),
       images_(std::make_unique<lemmy::ImageLoader>(
+          [this](lemmy::UiTask task) { dispatcher_.post(std::move(task)); })),
+      articles_(std::make_unique<lemmy::ArticleLoader>(
           [this](lemmy::UiTask task) { dispatcher_.post(std::move(task)); })) {}
 
 Navigator::~Navigator() {
@@ -49,6 +51,7 @@ Navigator::~Navigator() {
     retire(std::move(pending_client_));
     retire(std::move(client_));
     images_.reset();
+    articles_.reset();
 }
 
 std::unique_ptr<lemmy::Client> Navigator::make_client(const std::string& url) {
