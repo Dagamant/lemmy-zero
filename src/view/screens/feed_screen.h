@@ -63,6 +63,7 @@ private:
     void open_selected();
     void open_selected_community();
     void open_selected_image();
+    void open_selected_link();
     void vote_selected(int direction);
     void save_selected();
     void hide_selected();

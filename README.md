@@ -13,6 +13,7 @@ on this hardware.
   <img src="screenshot/lemmy-zero-feed.png" alt="Feed" width="320">
   <img src="screenshot/lemmy-zero-post.png" alt="Post" width="320">
   <img src="screenshot/lemmy-zero-viewer.png" alt="Image viewer" width="320">
+  <img src="screenshot/lemmy-zero-reader.png" alt="Reader view" width="320">
 </p>
 <p align="center">
   <img src="screenshot/lemmy-zero-comments.png" alt="Comments" width="320">
@@ -66,6 +67,7 @@ symbol printed on it (for example `Sym+2` is `@` and `Sym+B` is `.`).
 | `Enter` / `c` | Open post | On the post: show image, then open it full screen. On a comment: collapse, or load more replies | `Enter`: full width → full size → fit. `c`: pan right |
 | `Esc` / `z` | Back (hold `Esc` on the first screen to exit) | Back | `Esc`: back. `z`: pan left |
 | `p` | View the post's image full screen | View the image full screen | |
+| `l` | Open the post's link in reader view | Open a link from the post (or the selected comment) in reader view | |
 | `u` / `d` | Upvote / downvote (again to undo) | Upvote / downvote the post or selected comment | |
 | `s` | Save / unsave | Save / unsave the post or selected comment | |
 | `Del` | Hide the post (Lemmy 0.19.4+) | | |
@@ -95,6 +97,24 @@ since `z` pans left. JPEG and PNG are decoded on the device. Images hosted by
 Lemmy (pict-rs) are requested pre-sized as JPEG, which also covers WebP, AVIF
 and GIF (first frame). NSFW images stay hidden until you press `Enter` on the
 post.
+
+### Reader view
+
+Press `l` to read a link without leaving the app. In the feed it opens the
+post's link; in a post it lists the post's link and any links in its text (or
+in the selected comment) to pick from. `Enter` on a link post that has no
+picture opens its link too. The page is downloaded and reduced to the article
+itself, like Safari's Reader: title, site, author and date, then the text,
+headings, lists, quotes, code and pictures, without menus, ads, scripts,
+sidebars or comments. Pictures load as you scroll to them.
+
+In the reader, `f` `x` (or `j` `k`) scroll, `Space` / `b` page, `Home` /
+`End` jump to the top or bottom, `l` lists the article's links (each opens in
+another reader), `p` shows its pictures full screen, `g` reloads and `Esc`
+goes back. A link to a picture opens the image viewer instead. Pages that
+build their text with JavaScript, need a login, or sit behind a paywall can't
+be shown; the reader then says so. Very long articles are cut after about
+120,000 characters.
 
 ### Logging in
 

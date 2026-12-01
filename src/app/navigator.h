@@ -59,6 +59,7 @@ public:
     void switch_account(const screen::SavedAccount& account) override;
     void refresh_site(std::function<void()> done) override;
     lemmy::ImageLoader& images() override { return *images_; }
+    lemmy::ArticleLoader& articles() override { return *articles_; }
     void refresh_unread() override;
     void adjust_unread(int delta) override;
     void save_settings() override;
@@ -84,6 +85,7 @@ private:
     SaveFn save_;
     AccountStore accounts_;
     std::unique_ptr<lemmy::ImageLoader> images_;
+    std::unique_ptr<lemmy::ArticleLoader> articles_;
     std::unique_ptr<lemmy::Client> client_;
     std::unique_ptr<lemmy::Client> pending_client_;
     lemmy::Site site_;
